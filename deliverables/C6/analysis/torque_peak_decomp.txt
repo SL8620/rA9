@@ -1,0 +1,54 @@
+# 力矩峰值逐时刻分账 + 实机越界成因检验（check_torque_peak_decomp.py）
+
+## 实机逐次极值时刻分解（检验 6.5.3 候选机制：PD 叠加于饱和前馈）
+ff=/targetTorque−PD（PD 用逐样本 /targetKp＋配置 Kd），界=task_.info torqueLimitsTask 200/200/320/320/200/200
+髋滚转 逐次极值（n=84）：/targetTorque 中位 -162.4（-278.4~276.7）；ff 中位 -159.5（-268.0~278.5），ff/界 中位 -0.80；PD 中位 -1.2（-42.7~94.9）
+膝俯仰 逐次极值（n=84）：/targetTorque 中位 -192.0（-278.0~277.0）；ff 中位 -190.1（-457.1~299.2），ff/界 中位 -0.59；PD 中位 -2.9（-175.2~374.7）
+越界样本（|/targetTorque|>对应界）逐关节中位分解：
+  L_HipRoll: n=2 指令中位 +202.9 = ff +207.8 + PD -5.0 （ff/界 1.04）
+  L_HipRoll: n=1 指令中位 +205.8 = ff +206.8 + PD -1.0 （ff/界 1.03）
+  L_HipRoll: n=40 指令中位 +206.0 = ff +209.1 + PD -1.8 （ff/界 1.05）
+  L_HipRoll: n=26 指令中位 +207.6 = ff +206.5 + PD -0.2 （ff/界 1.03）
+  L_HipRoll: n=41 指令中位 +209.2 = ff +219.2 + PD -12.2 （ff/界 1.10）
+  L_HipRoll: n=22 指令中位 +209.4 = ff +213.0 + PD -2.6 （ff/界 1.06）
+  L_HipRoll: n=17 指令中位 +210.7 = ff +211.2 + PD -3.5 （ff/界 1.06）
+  L_HipRoll: n=21 指令中位 +212.7 = ff +213.8 + PD -3.0 （ff/界 1.07）
+  L_HipRoll: n=36 指令中位 +212.7 = ff +216.9 + PD -3.8 （ff/界 1.08）
+  L_HipRoll: n=15 指令中位 +212.8 = ff +219.9 + PD -6.4 （ff/界 1.10）
+  L_HipRoll: n=36 指令中位 +213.5 = ff +218.9 + PD -3.4 （ff/界 1.09）
+  L_HipRoll: n=73 指令中位 +214.4 = ff +218.3 + PD -2.8 （ff/界 1.09）
+  L_HipRoll: n=1 指令中位 +216.0 = ff +222.9 + PD -7.0 （ff/界 1.11）
+  L_HipRoll: n=317 指令中位 +218.1 = ff +221.6 + PD -3.7 （ff/界 1.11）
+  L_HipRoll: n=47 指令中位 +219.1 = ff +219.0 + PD -3.6 （ff/界 1.10）
+  L_HipRoll: n=28 指令中位 +223.3 = ff +227.0 + PD -5.0 （ff/界 1.13）
+  L_HipRoll: n=18 指令中位 +229.5 = ff +230.4 + PD -2.5 （ff/界 1.15）
+  L_AnklePitch: n=1 指令中位 +209.1 = ff +199.6 + PD +9.6 （ff/界 1.00）
+  L_AnklePitch: n=1 指令中位 +211.1 = ff +197.1 + PD +14.0 （ff/界 0.99）
+  L_AnklePitch: n=3 指令中位 +213.3 = ff +205.0 + PD +8.3 （ff/界 1.03）
+  L_AnklePitch: n=2 指令中位 +215.3 = ff +200.4 + PD +14.9 （ff/界 1.00）
+  L_AnklePitch: n=1 指令中位 +232.3 = ff +220.7 + PD +11.6 （ff/界 1.10）
+  L_AnklePitch: n=2 指令中位 +241.0 = ff +229.7 + PD +11.4 （ff/界 1.15）
+  R_HipRoll: n=91 指令中位 -225.3 = ff -230.1 + PD +4.3 （ff/界 1.15）
+  R_HipRoll: n=6 指令中位 -221.9 = ff -225.3 + PD +2.5 （ff/界 1.13）
+  R_HipRoll: n=50 指令中位 -213.9 = ff -214.7 + PD +1.2 （ff/界 1.07）
+  R_HipRoll: n=8 指令中位 -213.4 = ff -220.1 + PD +2.9 （ff/界 1.10）
+  R_HipRoll: n=3 指令中位 -212.4 = ff -203.0 + PD -9.4 （ff/界 1.02）
+  R_HipRoll: n=27 指令中位 -212.4 = ff -216.4 + PD +3.5 （ff/界 1.08）
+  R_HipRoll: n=9 指令中位 -211.4 = ff -218.5 + PD +6.6 （ff/界 1.09）
+  R_HipRoll: n=20 指令中位 -211.3 = ff -213.8 + PD +3.7 （ff/界 1.07）
+  R_HipRoll: n=18 指令中位 -209.9 = ff -210.2 + PD +4.6 （ff/界 1.05）
+  R_HipRoll: n=22 指令中位 -209.2 = ff -227.6 + PD +21.2 （ff/界 1.14）
+  R_HipRoll: n=21 指令中位 -205.4 = ff -211.1 + PD +6.8 （ff/界 1.06）
+  R_HipRoll: n=19 指令中位 -205.1 = ff -209.4 + PD +2.9 （ff/界 1.05）
+  R_HipRoll: n=5 指令中位 -203.6 = ff -204.6 + PD -1.1 （ff/界 1.02）
+  R_HipRoll: n=5 指令中位 -202.4 = ff -203.3 + PD +0.8 （ff/界 1.02）
+  R_HipRoll: n=2 指令中位 -7.0 = ff -6.1 + PD -0.9 （ff/界 0.03）
+  R_HipRoll: n=3 指令中位 +205.9 = ff +206.7 + PD -0.8 （ff/界 1.03）
+  R_HipRoll: n=1 指令中位 +214.9 = ff +218.8 + PD -3.9 （ff/界 1.09）
+  R_AnklePitch: n=2 指令中位 +8.5 = ff +10.2 + PD -1.7 （ff/界 0.05）
+  R_AnklePitch: n=1 指令中位 +200.7 = ff +193.8 + PD +6.9 （ff/界 0.97）
+  R_AnklePitch: n=1 指令中位 +212.6 = ff +198.5 + PD +14.1 （ff/界 0.99）
+  R_AnklePitch: n=7 指令中位 +215.0 = ff +206.7 + PD +8.3 （ff/界 1.03）
+  R_AnklePitch: n=1 指令中位 +215.1 = ff +202.7 + PD +12.4 （ff/界 1.01）
+  R_AnklePitch: n=4 指令中位 +218.0 = ff +207.4 + PD +11.6 （ff/界 1.04）
+  R_AnkleRoll: n=1 指令中位 -202.8 = ff -192.5 + PD -10.3 （ff/界 0.96）

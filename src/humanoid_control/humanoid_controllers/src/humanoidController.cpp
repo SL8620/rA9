@@ -95,6 +95,7 @@ bool humanoidController::init(rclcpp::Node::SharedPtr &controller_nh) {
   targetVelPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/targetVel", 2);
   targetKpPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/targetKp", 2);
   targetKdPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/targetKd", 2);
+  contactForcePub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/contactForce", 2);
 
   foot_vel_estimatePub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/foot_vel_estimate", 2);
   cmd_contactFlagPub_ = controllerNh_->create_publisher<std_msgs::msg::Int8MultiArray>("/cmd_contactFlag", 2);
@@ -255,8 +256,10 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
   }
 
     std_msgs::msg::Float32MultiArray targetTorqueMsg;
+    // B5 消融：ABLATE_NO_WBC=1 时力矩置零，仅由 PD 跟踪关节参考（简化映射）
+    static const bool ablateNoWbc = (std::getenv("ABLATE_NO_WBC") != nullptr);
     for (int i1 = 0; i1 < 12; ++i1) {
-        targetTorqueMsg.data.push_back(torque(i1));
+        targetTorqueMsg.data.push_back(ablateNoWbc ? 0.0 : torque(i1));
     }
     //output targetTorqueMsg
 //    std::cerr << "targetTorqueMsg: " << targetTorqueMsg << std::endl;
@@ -272,6 +275,12 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
       targetTorquePub_->publish(targetTorqueMsg);
       targetPosPub_->publish(targetPosMsg);
       targetVelPub_->publish(targetVelMsg);
+      // C6 检验③④/摩擦锥统计：WBC 优化接触力（n_p x 3，按接触点堆叠）
+      std_msgs::msg::Float32MultiArray contactForceMsg;
+      for (int i1 = 0; i1 < (int)wbc_planned_contact_force.size(); ++i1) {
+          contactForceMsg.data.push_back(wbc_planned_contact_force(i1));
+      }
+      contactForcePub_->publish(contactForceMsg);
     }
     
     std_msgs::msg::Float32MultiArray targetKp;

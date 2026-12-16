@@ -305,24 +305,29 @@ def fig1():
             mu, sd = np.nanmean(vxs, 0), np.nanstd(vxs, 0)
             # 图例=稳态窗 mean±std（与表6.4/表6.6 同口径，多 run 取均值）
             axes[0, col].plot(grid, mu, color=colors3[v], lw=1.1,
-                              label=f"vx={CMD[v]:.1f}: {np.mean(vm):.3f}±{np.mean(vs):.3f}")
+                              label=f"vx={CMD[v]:.1f}")
             axes[0, col].fill_between(grid, mu-sd, mu+sd, color=colors3[v], alpha=.15, lw=0)
             axes[0, col].axhline(CMD[v], color=GREY, ls="--", lw=.7)
             mh, sh = np.nanmean(hs, 0), np.nanstd(hs, 0)
             axes[1, col].plot(grid, mh, color=colors3[v], lw=1.1,
-                              label=f"vx={CMD[v]:.1f}: {np.mean(zm):.3f}±{np.mean(zs):.4f} m")
+                              label=f"vx={CMD[v]:.1f}")
             axes[1, col].fill_between(grid, mh-sh, mh+sh, color=colors3[v], alpha=.15, lw=0)
         axes[0, col].set_title(f"({chr(97+col)}) {title}", fontsize=9.5, loc="left")
         axes[0, col].set_ylabel("vx [m/s]", fontsize=9)
         axes[1, col].set_ylabel("质心高度 z_c [m]", fontsize=9)   # 6.4.1 口径：正解
         axes[1, col].set_xlabel("稳态窗时间 [s]", fontsize=9)
         for r in (0, 1):
-            axes[r, col].legend(fontsize=6.5, frameon=False)
             axes[r, col].grid(alpha=.25)
             axes[r, col].tick_params(colors=GREY, labelsize=8)
-    fig.tight_layout()
+    # 图例通栏置于图底，与数据面板完全分离（mean±std 数值以表6.4/表6.6 为准）
+    from matplotlib.lines import Line2D
+    entries = [Line2D([0], [0], color=colors3[v], lw=1.5, label=f"vx={CMD[v]:.1f} m/s")
+               for v in ("v00", "v01", "v03")]
+    fig.legend(handles=entries, loc="lower center", ncol=3, fontsize=7,
+               frameon=False, bbox_to_anchor=(0.5, 0.005))
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
     for ext in ("png", "svg"):
-        fig.savefig(os.path.join(OUT, f"fig6_1_base_tracking.{ext}"),
+        fig.savefig(os.path.join(OUT, f"fig6_2_base_tracking.{ext}"),
                     dpi=300 if ext == "png" else None)
     plt.close(fig)
     print("fig6_1 done（左仿真/右实机）->", OUT)
@@ -359,9 +364,6 @@ def fig2():
                 agree = 100.0 * (plan2[:, foot] == act2[:, foot]).mean()
                 ns_p = int(np.sum(np.abs(np.diff(plan2[:, foot])) > 0))
                 ns_a = int(np.sum(np.abs(np.diff(act2[:, foot])) > 0))
-                ax.text(.98, .06, f"agree {agree:.1f}%  切换 {ns_p}/{ns_a}",
-                        ha="right", va="bottom", fontsize=7,
-                        transform=ax.transAxes, color=GREY)
                 ax.set_ylim(-0.15, 1.4)
                 ax.set_yticks([])
                 ax.tick_params(colors=GREY, labelsize=8)
@@ -370,20 +372,23 @@ def fig2():
                 if col == 0:
                     tag = "仿真" if not is_real else "实机"
                     ft = "左足" if foot == 0 else "右足"
-                    ax.set_ylabel(f"{tag}\n{ft}", fontsize=8.5)
+                    ax.set_ylabel(f"{tag} {ft}", rotation=0, ha="right",
+                                  va="center", fontsize=8.5)
                 if half == 1 and foot == 1:
                     ax.set_xlabel("时间 [s]", fontsize=9)
                 if half == 0 and foot == 0:
                     ax.set_title(f"vx = {CMD[v]:.1f} m/s", fontsize=9.5)
-    axes[0, 2].plot([], [], color=GREEN, alpha=.55, lw=6, label="计划接触（实线带）")
-    axes[0, 2].plot([], [], color=BLUE, lw=1.2, label="实测接触（仿真）")
-    axes[0, 2].plot([], [], color=YELLOW, lw=1.2, label="实测接触（实机）")
-    axes[0, 2].plot([], [], "s", color=RED, ms=3, label="不一致")
-    axes[0, 2].legend(loc="upper right", bbox_to_anchor=(1.02, 1.45),
-                      fontsize=7, frameon=False, ncol=2)
-    fig.tight_layout()
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    keys = [Patch(facecolor=GREEN, alpha=.55, label="计划接触（实线带）"),
+            Line2D([0], [0], color=BLUE, lw=1.2, label="实测接触（仿真）"),
+            Line2D([0], [0], color=YELLOW, lw=1.2, label="实测接触（实机）"),
+            Line2D([0], [0], marker="s", color=RED, ms=3, lw=0, label="不一致")]
+    fig.legend(handles=keys, loc="lower center", ncol=4, fontsize=7,
+               frameon=False, bbox_to_anchor=(0.5, 0.005))
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     for ext in ("png", "svg"):
-        fig.savefig(os.path.join(OUT, f"fig6_2_contact_timing.{ext}"),
+        fig.savefig(os.path.join(OUT, f"fig6_3_contact_timing.{ext}"),
                     dpi=300 if ext == "png" else None)
     plt.close(fig)
     print("fig6_2 done（仿真上/实机下）->", OUT)
@@ -398,8 +403,8 @@ def fig3():
     plt.rcParams["font.family"] = FONT
     plt.rcParams["axes.unicode_minus"] = False
     # 12 关节分 4 组：髋滚转(0,6) 髋俯仰+偏航(1,2,7,8) 膝(3,9) 踝(4,5,10,11)
-    groups = [("髋滚转", [0, 6], 220), ("髋俯仰/偏航", [1, 2, 7, 8], 396),
-              ("膝", [3, 9], 396), ("踝", [4, 5, 10, 11], 112)]
+    groups = [("髋滚转", [0, 6], 396), ("髋俯仰/偏航", [1, 2, 7, 8], 396),
+              ("膝", [3, 9], 396), ("踝", [4, 5, 10, 11], 224)]
 
     def joint_stats(name, is_real, cmd):
         d = load_real(name) if is_real else load_run(name)
@@ -457,15 +462,15 @@ def fig3():
                      ls="--", lw=.9)
         axes[0].annotate(f"{gname} (峰值 {limit})", (mid, limit),
                          textcoords="offset points", xytext=(0, 3),
-                         ha="center", fontsize=7, color=RED)
+                         ha="center", fontsize=7, color=RED,
+                         bbox=dict(fc="white", ec="none", alpha=.8, pad=1))
         if gi < len(groups)-1:
             for ax in axes:
                 ax.axvline(x-.5, color=GREY, lw=.5, alpha=.5)
     axes[0].set_ylim(0, 460)          # 让 396 参考线可见
     axes[0].set_ylabel("力矩 [N·m]", fontsize=9)
     axes[1].set_ylabel("关节角误差 [°]", fontsize=9)
-    axes[1].set_xlabel("关节（12 关节分 4 组；柱=RMS，须=峰值；蓝=仿真，黄=实机）",
-                       fontsize=9)
+    axes[1].set_xlabel("关节（12 关节分 4 组）", fontsize=9)
     axes[0].set_title("(a) 力矩使用与表2.4 峰值水平", fontsize=9.5, loc="left")
     axes[1].set_title("(b) 关节角跟踪误差（仿真/实机并列）", fontsize=9.5, loc="left")
     axes[1].set_xticks(xs)
@@ -475,9 +480,17 @@ def fig3():
         ax.grid(alpha=.25, axis="y")
         for s in ax.spines.values():
             s.set_color(GREY)
-    fig.tight_layout()
+    from matplotlib.patches import Patch
+    from matplotlib.lines import Line2D
+    keys = [Patch(facecolor=BLUE, label="仿真（柱=RMS）"),
+            Patch(facecolor=YELLOW, alpha=.85, label="实机（柱=RMS）"),
+            Line2D([0], [0], color=GREY, lw=1, marker="_", ms=6, label="须=峰值"),
+            Line2D([0], [0], color=RED, ls="--", lw=.9, label="执行器峰值能力")]
+    fig.legend(handles=keys, loc="lower center", ncol=4, fontsize=7,
+               frameon=False, bbox_to_anchor=(0.5, 0.005))
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     for ext in ("png", "svg"):
-        fig.savefig(os.path.join(OUT, f"fig6_3_torque_tracking.{ext}"),
+        fig.savefig(os.path.join(OUT, f"fig6_4_torque_tracking.{ext}"),
                     dpi=300 if ext == "png" else None)
     plt.close(fig)
     print("fig6_3 done（仿真/实机并列）->", OUT)
@@ -519,7 +532,6 @@ def fig4():
     axes[0].axvline(2, color=RED, ls=":", lw=1, label="预算 2 ms")
     axes[0].set_xlabel("单次求解耗时 [ms]", fontsize=9)
     axes[0].set_ylabel("样本数", fontsize=9)
-    axes[0].legend(fontsize=6.5, frameon=False, ncol=2)
     axes[0].tick_params(colors=GREY, labelsize=8)
 
     for arr, tt, budget, c, ms, lbl in ((sim_m, sim_mt, 10, BLUE, .6, "MPC 仿真"),
@@ -537,7 +549,6 @@ def fig4():
     axes[1].set_ylim(0, 11.5)          # 两条预算线都可见
     axes[1].set_xlabel("run 内时间 [s]", fontsize=9)
     axes[1].set_ylabel("求解耗时 [ms]", fontsize=9)
-    axes[1].legend(fontsize=6.5, frameon=False, ncol=2)
     axes[1].tick_params(colors=GREY, labelsize=8)
 
     def cap(a, over, budget):
@@ -552,9 +563,19 @@ def fig4():
         ax.grid(alpha=.25)
         for s in ax.spines.values():
             s.set_color(GREY)
-    fig.tight_layout()
+    h0, l0 = axes[0].get_legend_handles_labels()
+    h1, l1 = axes[1].get_legend_handles_labels()
+    seen, handles, labels = set(), [], []
+    for h, l in zip(h0 + h1, l0 + l1):
+        if l not in seen:
+            seen.add(l)
+            handles.append(h)
+            labels.append(l)
+    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=7,
+               frameon=False, bbox_to_anchor=(0.5, 0.005))
+    fig.tight_layout(rect=(0, 0.10, 1, 1))
     for ext in ("png", "svg"):
-        fig.savefig(os.path.join(OUT, f"fig6_4_solve_time.{ext}"),
+        fig.savefig(os.path.join(OUT, f"fig6_5_solve_time.{ext}"),
                     dpi=300 if ext == "png" else None)
     plt.close(fig)
     print("fig6_4 done（仿真/实机）->", OUT)
@@ -690,7 +711,7 @@ def fig5(state="stand", direction="lat"):
                               for s in S], axis=0)
             tag = "仿真" if side == "sim" else "实机"
             axes[0, 0].plot(grid, rl*180/np.pi, color=colors[lv], ls=ls, lw=1.1,
-                            label=f"{lv} {tag}（n={len(S)}）")
+                            label=f"{lv} {tag}")
             axes[0, 1].plot(grid, off*100, color=colors[lv], ls=ls, lw=1.1,
                             label=f"{lv} {tag}")
     axes[0, 0].axhline(0.05*180/np.pi, color=GREY, ls="--", lw=.8)
@@ -698,11 +719,9 @@ def fig5(state="stand", direction="lat"):
     axes[0, 0].axvline(0, color=GREY, ls=":", lw=.8)
     axes[0, 0].set_xlabel("t - t_push [s]", fontsize=9)
     axes[0, 0].set_ylabel("滚转角偏差 [°]", fontsize=9)
-    axes[0, 0].legend(fontsize=6, frameon=False, ncol=2)
     axes[0, 1].axvline(0, color=GREY, ls=":", lw=.8)
     axes[0, 1].set_xlabel("t - t_push [s]", fontsize=9)
     axes[0, 1].set_ylabel(f"{'侧向' if direction=='lat' else '纵向'}偏移 [cm]", fontsize=9)
-    axes[0, 1].legend(fontsize=6, frameon=False, ncol=2)
     for lv in levels:
         for side, ls in (("sim", "-"), ("real", "--")):
             S = series[side][lv]
@@ -712,11 +731,17 @@ def fig5(state="stand", direction="lat"):
                                         left=np.nan, right=np.nan) for s in S], axis=0)
             axes[1, 0].plot(np.arange(0, 5, .02), hps, color=colors[lv], ls=ls,
                             lw=1.1, label=f"{lv} {'仿真' if side=='sim' else '实机'}")
-    axes[1, 0].axhline(143.89, color=RED, ls="--", lw=.8, label="143.89 Nm")
-    axes[1, 0].axhline(220, color=RED, ls=":", lw=.8, label="220 Nm")
+    axes[1, 0].axhline(143.89, color=RED, ls="--", lw=.8)
+    axes[1, 0].axhline(396, color=RED, ls=":", lw=.8)
+    axes[1, 0].set_ylim(0, 430)          # 让 396 参考线可见
+    axes[1, 0].text(4.9, 143.89, "143.89 Nm", fontsize=6, color=RED,
+                    ha="right", va="bottom",
+                    bbox=dict(fc="white", ec="none", alpha=.8, pad=1))
+    axes[1, 0].text(4.9, 396, "396 Nm", fontsize=6, color=RED,
+                    ha="right", va="bottom",
+                    bbox=dict(fc="white", ec="none", alpha=.8, pad=1))
     axes[1, 0].set_xlabel("t - t_push [s]", fontsize=9)
     axes[1, 0].set_ylabel("髋滚转力矩峰值 [N·m]", fontsize=9)
-    axes[1, 0].legend(fontsize=6, frameon=False, ncol=2)
     ax2 = axes[1, 1].twinx()
     for side, mk, c in (("sim", "o", BLUE), ("real", "s", YELLOW)):
         sc = scatter[side]
@@ -738,16 +763,26 @@ def fig5(state="stand", direction="lat"):
     ax2.tick_params(colors=RED, labelsize=7)
     axes[1, 1].set_xlabel("冲量 J [N·s]", fontsize=9)
     axes[1, 1].set_ylabel("t_rec [s]", fontsize=9)
-    axes[1, 1].legend(fontsize=6, frameon=False, loc="upper left")
+    hs, ls = [], []
+    for a in (axes[0, 0], axes[1, 1], ax2):
+        h, l = a.get_legend_handles_labels()
+        sub = set()
+        for hh, ll in zip(h, l):
+            if ll not in sub:
+                sub.add(ll)
+                hs.append(hh)
+                ls.append(ll)
+    fig.legend(hs, ls, loc="lower center", ncol=5, fontsize=6,
+               frameon=False, bbox_to_anchor=(0.5, 0.005))
     for ax in (axes[0, 0], axes[0, 1], axes[1, 0], axes[1, 1]):
         ax.grid(alpha=.25)
         ax.tick_params(colors=GREY, labelsize=8)
         for s in ax.spines.values():
             s.set_color(GREY)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.10, 1, 1))
     tag = f"{direction}_{state}"
     for ext in ("png", "svg"):
-        fig.savefig(os.path.join(OUT, f"fig6_5_recovery_{tag}.{ext}"),
+        fig.savefig(os.path.join(OUT, f"fig6_6_recovery_{tag}.{ext}"),
                     dpi=300 if ext == "png" else None)
     plt.close(fig)
     print(f"fig6_5[{tag}] done ->", OUT,
@@ -800,30 +835,36 @@ def fig6():
     fig, ax = plt.subplots(figsize=(6.8, 2.8))
     xs = np.arange(len(keys))
     w = .35
-    b1 = ax.bar(xs - w/2, [sim[k] for _, k, _ in keys], w, color=BLUE, label="仿真")
-    b2 = ax.bar(xs + w/2, [rea[k] for _, k, _ in keys], w, color=YELLOW,
-                label="实机")
-    for bars, vals in ((b1, [sim[k] for _, k, _ in keys]),
-                       (b2, [rea[k] for _, k, _ in keys])):
+    sim_v = [sim[k] for _, k, _ in keys]
+    rea_v = [rea[k] for _, k, _ in keys]
+    # 归一化：各指标以仿真为 1，绝对值标于柱顶
+    b1 = ax.bar(xs - w/2, [1.0] * len(keys), w, color=BLUE, label="仿真")
+    b2 = ax.bar(xs + w/2, [r / s for r, s in zip(rea_v, sim_v)], w,
+                color=YELLOW, label="实机")
+    for bars, vals in ((b1, sim_v), (b2, rea_v)):
         for bb, vv, (_, _, nd) in zip(bars, vals, keys):
-            ax.annotate(f"{vv:.{nd}f}", (bb.get_x()+bb.get_width()/2, vv),
+            ax.annotate(f"{vv:.{nd}f}", (bb.get_x()+bb.get_width()/2, bb.get_height()),
                         textcoords="offset points", xytext=(0, 2),
-                        ha="center", fontsize=7)
-    for i, (_, k, _) in enumerate(keys):
-        if sim[k] != 0:
-            d = 100 * (rea[k] - sim[k]) / abs(sim[k])
-            ax.annotate(f"{d:+.0f}%", (i, max(sim[k], rea[k])),
+                        ha="center", fontsize=7,
+                        bbox=dict(fc="white", ec="none", alpha=.8, pad=1))
+    for i, (s, r) in enumerate(zip(sim_v, rea_v)):
+        if s != 0:
+            d = 100 * (r - s) / abs(s)
+            ax.annotate(f"{d:+.0f}%", (i, max(1.0, r / s)),
                         textcoords="offset points", xytext=(0, 14),
-                        ha="center", fontsize=7.5, color=RED)
+                        ha="center", fontsize=7.5, color=RED,
+                        bbox=dict(fc="white", ec="none", alpha=.8, pad=1))
     ax.set_xticks(xs)
     ax.set_xticklabels([n for n, _, _ in keys], fontsize=8.5)
-    ax.set_ylabel("数值（单位见标签）", fontsize=9)
-    ax.legend(fontsize=7.5, frameon=False)
+    ax.set_ylabel("归一化数值（仿真=1）", fontsize=9)
+    h, l = ax.get_legend_handles_labels()
+    fig.legend(h, l, loc="lower center", ncol=2, fontsize=7.5,
+               frameon=False, bbox_to_anchor=(0.5, 0.005))
     ax.grid(alpha=.25, axis="y")
     ax.tick_params(colors=GREY, labelsize=8)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.12, 1, 1))
     for ext in ("png", "svg"):
-        fig.savefig(os.path.join(OUT, f"fig6_6_sim2real.{ext}"),
+        fig.savefig(os.path.join(OUT, f"fig6_7_sim2real.{ext}"),
                     dpi=300 if ext == "png" else None)
     plt.close(fig)
     print("fig6_6 done（仿真/实机实测）->", OUT)

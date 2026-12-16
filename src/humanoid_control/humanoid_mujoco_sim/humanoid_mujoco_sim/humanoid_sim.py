@@ -94,7 +94,7 @@ class HumanoidSim(MuJoCoBase):
     self.node.create_subscription(Bool, "/resetCmd", lambda m: setattr(self, 'reset_request', True), 2)
     # 批量实验模式：render:=false 跳过渲染/vsync（见 simulate() 内注释，
     # 渲染节拍会把物理拖到 ~0.5× 墙钟导致控制器失稳）
-    self.render_enabled = self.node.declare_parameter('render', True).value
+    self.render_enabled = self.node.declare_parameter('render', True).value and self.window is not None
     # 关 vsync：swap_buffers 在 vsync 下每帧阻塞到下一个垂直消隐（~16.7ms @60Hz），
     # 而外层每帧只推进 1/60s 仿真时间，物理会被渲染节拍拖慢（见 simulate() 注释）。
     # 批处理模式（render:=false）本就跳过 swap，不受影响。
@@ -117,13 +117,14 @@ class HumanoidSim(MuJoCoBase):
     self.opt.flags[mj.mjtVisFlag.mjVIS_CONTACTFORCE] = True
 
     # get framebuffer viewport
-    viewport_width, viewport_height = glfw.get_framebuffer_size(
-        self.window)
-    viewport = mj.MjrRect(0, 0, viewport_width, viewport_height)
-    # Update scene and render
-    mj.mjv_updateScene(self.model, self.data, self.opt, None, self.cam,
-                        mj.mjtCatBit.mjCAT_ALL.value, self.scene)
-    mj.mjr_render(viewport, self.scene, self.context)
+    if self.window is not None:
+      viewport_width, viewport_height = glfw.get_framebuffer_size(
+          self.window)
+      viewport = mj.MjrRect(0, 0, viewport_width, viewport_height)
+      # Update scene and render
+      mj.mjv_updateScene(self.model, self.data, self.opt, None, self.cam,
+                          mj.mjtCatBit.mjCAT_ALL.value, self.scene)
+      mj.mjr_render(viewport, self.scene, self.context)
     
 
     
@@ -210,7 +211,7 @@ class HumanoidSim(MuJoCoBase):
     # 时间基准不一致 → 自动 run 翻倒，见 deliverables/C6/analysis/NOTE.md §7）。
     MAX_CATCHUP_S = 0.1
     next_step_wall = time.perf_counter()
-    while not glfw.window_should_close(self.window):
+    while self.window is None or not glfw.window_should_close(self.window):
       # 暂停期间保持墙钟锚点：解暂停不补跑暂停时长（否则一次性快进 0.1s 仿真）
       if self.pause_flag:
         next_step_wall = time.perf_counter()
@@ -423,9 +424,11 @@ class HumanoidSim(MuJoCoBase):
         glfw.swap_buffers(self.window)
 
       # process pending GUI events, call GLFW callbacks
-      glfw.poll_events()
-      
-    glfw.terminate()
+      if self.window is not None:
+        glfw.poll_events()
+
+    if self.window is not None:
+      glfw.terminate()
     # 先 shutdown 让 rclpy.spin() 返回，再 join；否则 spin 线程永不退出，进程只能被 Ctrl+C 杀死
     rclpy.shutdown()
     th_spin.join()

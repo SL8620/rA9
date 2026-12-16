@@ -21,23 +21,35 @@ class MuJoCoBase():
         self.opt = mj.MjvOption()                        # visualization options
 
         # Init GLFW, create window, make OpenGL context current, request v-sync
-        glfw.init()
-        self.window = glfw.create_window(1200, 900, "Demo", None, None)
-        glfw.make_context_current(self.window)
-        glfw.swap_interval(1)
+        # 无头环境容错（2026-11-10）：GL 初始化失败时退化为 headless——
+        # 仅无渲染，物理推进与话题发布照常，供批量录包使用
+        self.window = None
+        self.context = None
+        try:
+            glfw.init()
+            self.window = glfw.create_window(1200, 900, "Demo", None, None)
+            if self.window is None:
+                raise RuntimeError("glfw window creation failed")
+            glfw.make_context_current(self.window)
+            glfw.swap_interval(1)
 
-        # initialize visualization data structures
-        mj.mjv_defaultCamera(self.cam)
-        mj.mjv_defaultOption(self.opt)
-        self.scene = mj.MjvScene(self.model, maxgeom=10000)
-        self.context = mj.MjrContext(
-            self.model, mj.mjtFontScale.mjFONTSCALE_150.value)
+            # initialize visualization data structures
+            mj.mjv_defaultCamera(self.cam)
+            mj.mjv_defaultOption(self.opt)
+            self.scene = mj.MjvScene(self.model, maxgeom=10000)
+            self.context = mj.MjrContext(
+                self.model, mj.mjtFontScale.mjFONTSCALE_150.value)
 
-        # install GLFW mouse and keyboard callbacks
-        glfw.set_key_callback(self.window, self.keyboard)
-        glfw.set_cursor_pos_callback(self.window, self.mouse_move)
-        glfw.set_mouse_button_callback(self.window, self.mouse_button)
-        glfw.set_scroll_callback(self.window, self.scroll)
+            # install GLFW mouse and keyboard callbacks
+            glfw.set_key_callback(self.window, self.keyboard)
+            glfw.set_cursor_pos_callback(self.window, self.mouse_move)
+            glfw.set_mouse_button_callback(self.window, self.mouse_button)
+            glfw.set_scroll_callback(self.window, self.scroll)
+        except Exception as e:
+            print(f"[mujoco_base] GL 初始化失败，退化 headless（仅无渲染）: {e}")
+            self.window = None
+            self.context = None
+            self.scene = mj.MjvScene(self.model, maxgeom=10000)
 
     def keyboard(self, window, key, scancode, act, mods):
         if act == glfw.PRESS and key == glfw.KEY_BACKSPACE:

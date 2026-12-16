@@ -1,0 +1,51 @@
+# 逐 run /targetTorque 全程峰值与最坏值口径汇总（R2-M3）
+
+OK runs: 87 / 87（其余为 NO_BAG/NO_DATA/ERR，见 CSV）
+
+## sim / base（n=12）
+hip_roll: max-of-max=200.0  mean±std(L/R)=194.1±9.2/190.9±23.2  per-side max(L/R)=200.0/200.0  CENSORED=18格（界值[200, 200]）
+hip_yaw: max-of-max=93.7  mean±std(L/R)=72.3±12.4/76.4±11.1  per-side max(L/R)=90.6/93.7  CENSORED=0格（界值[200, 200]）
+hip_pitch: max-of-max=269.7  mean±std(L/R)=131.4±51.4/160.8±49.7  per-side max(L/R)=269.7/247.0  CENSORED=0格（界值[320, 320]）
+knee: max-of-max=320.0  mean±std(L/R)=237.4±82.4/277.6±61.9  per-side max(L/R)=320.0/320.0  CENSORED=10格（界值[320, 320]）
+ankle_pitch: max-of-max=200.0  mean±std(L/R)=188.8±18.1/189.1±22.4  per-side max(L/R)=200.0/200.0  CENSORED=17格（界值[200, 200]）
+ankle_roll: max-of-max=200.0  mean±std(L/R)=115.1±41.3/103.9±51.6  per-side max(L/R)=200.0/200.0  CENSORED=2格（界值[200, 200]）
+
+## sim / push（n=33）
+hip_roll: max-of-max=200.0  mean±std(L/R)=195.8±10.5/200.0±0.0  per-side max(L/R)=200.0/200.0  CENSORED=61格（界值[200, 200]）
+hip_yaw: max-of-max=200.0  mean±std(L/R)=104.8±48.5/110.1±44.7  per-side max(L/R)=200.0/200.0  CENSORED=12格（界值[200, 200]）
+hip_pitch: max-of-max=320.0  mean±std(L/R)=187.9±81.2/211.2±63.5  per-side max(L/R)=320.0/320.0  CENSORED=14格（界值[320, 320]）
+knee: max-of-max=320.0  mean±std(L/R)=279.7±53.3/305.0±40.1  per-side max(L/R)=320.0/320.0  CENSORED=46格（界值[320, 320]）
+ankle_pitch: max-of-max=200.0  mean±std(L/R)=191.3±22.9/197.7±9.1  per-side max(L/R)=200.0/200.0  CENSORED=58格（界值[200, 200]）
+ankle_roll: max-of-max=200.0  mean±std(L/R)=147.8±44.2/147.1±49.7  per-side max(L/R)=200.0/200.0  CENSORED=21格（界值[200, 200]）
+
+## sim / all（n=45）
+hip_roll: max-of-max=200.0  mean±std(L/R)=195.3±10.2/197.6±12.6  per-side max(L/R)=200.0/200.0  CENSORED=79格（界值[200, 200]）
+hip_yaw: max-of-max=200.0  mean±std(L/R)=96.2±44.4/101.1±41.5  per-side max(L/R)=200.0/200.0  CENSORED=12格（界值[200, 200]）
+hip_pitch: max-of-max=320.0  mean±std(L/R)=172.8±78.5/197.8±64.2  per-side max(L/R)=320.0/320.0  CENSORED=14格（界值[320, 320]）
+knee: max-of-max=320.0  mean±std(L/R)=268.4±65.2/297.7±48.4  per-side max(L/R)=320.0/320.0  CENSORED=56格（界值[320, 320]）
+ankle_pitch: max-of-max=200.0  mean±std(L/R)=190.7±21.7/195.4±14.5  per-side max(L/R)=200.0/200.0  CENSORED=75格（界值[200, 200]）
+ankle_roll: max-of-max=200.0  mean±std(L/R)=139.1±45.8/135.6±53.7  per-side max(L/R)=200.0/200.0  CENSORED=23格（界值[200, 200]）
+
+## real / base（n=9）
+hip_roll: max-of-max=278.4  mean±std(L/R)=248.1±27.1/226.0±29.6  per-side max(L/R)=278.4/263.5  CENSORED=0格（界值[200, 200]）
+hip_yaw: max-of-max=94.2  mean±std(L/R)=70.1±14.1/74.3±12.0  per-side max(L/R)=93.6/94.2  CENSORED=0格（界值[200, 200]）
+hip_pitch: max-of-max=229.3  mean±std(L/R)=143.7±28.9/169.0±29.8  per-side max(L/R)=214.3/229.3  CENSORED=0格（界值[320, 320]）
+knee: max-of-max=270.7  mean±std(L/R)=244.5±17.1/216.7±26.6  per-side max(L/R)=270.7/261.4  CENSORED=0格（界值[320, 320]）
+ankle_pitch: max-of-max=273.4  mean±std(L/R)=188.0±46.9/175.4±47.5  per-side max(L/R)=273.4/259.4  CENSORED=0格（界值[200, 200]）
+ankle_roll: max-of-max=202.8  mean±std(L/R)=108.0±50.2/112.0±48.8  per-side max(L/R)=196.4/202.8  CENSORED=0格（界值[200, 200]）
+
+## real / push（n=33）
+hip_roll: max-of-max=256.0  mean±std(L/R)=187.7±27.0/187.2±27.9  per-side max(L/R)=256.0/256.0  CENSORED=0格（界值[200, 200]）
+hip_yaw: max-of-max=173.1  mean±std(L/R)=78.9±44.6/88.1±39.3  per-side max(L/R)=173.1/173.1  CENSORED=0格（界值[200, 200]）
+hip_pitch: max-of-max=277.0  mean±std(L/R)=161.0±65.0/175.3±52.4  per-side max(L/R)=277.0/277.0  CENSORED=0格（界值[320, 320]）
+knee: max-of-max=278.0  mean±std(L/R)=233.0±41.5/240.9±32.9  per-side max(L/R)=277.0/278.0  CENSORED=0格（界值[320, 320]）
+ankle_pitch: max-of-max=240.8  mean±std(L/R)=159.7±33.1/168.1±30.1  per-side max(L/R)=216.8/240.8  CENSORED=0格（界值[200, 200]）
+ankle_roll: max-of-max=183.6  mean±std(L/R)=98.8±42.4/94.9±49.4  per-side max(L/R)=173.1/183.6  CENSORED=0格（界值[200, 200]）
+
+## real / all（n=42）
+hip_roll: max-of-max=278.4  mean±std(L/R)=200.7±36.6/195.5±32.5  per-side max(L/R)=278.4/263.5  CENSORED=0格（界值[200, 200]）
+hip_yaw: max-of-max=173.1  mean±std(L/R)=77.0±40.2/85.2±35.8  per-side max(L/R)=173.1/173.1  CENSORED=0格（界值[200, 200]）
+hip_pitch: max-of-max=277.0  mean±std(L/R)=157.3±59.5/173.9±48.5  per-side max(L/R)=277.0/277.0  CENSORED=0格（界值[320, 320]）
+knee: max-of-max=278.0  mean±std(L/R)=235.4±37.9/235.7±33.2  per-side max(L/R)=277.0/278.0  CENSORED=0格（界值[320, 320]）
+ankle_pitch: max-of-max=273.4  mean±std(L/R)=165.7±38.3/169.6±34.7  per-side max(L/R)=273.4/259.4  CENSORED=0格（界值[200, 200]）
+ankle_roll: max-of-max=202.8  mean±std(L/R)=100.8±44.4/98.6±49.7  per-side max(L/R)=196.4/202.8  CENSORED=0格（界值[200, 200]）

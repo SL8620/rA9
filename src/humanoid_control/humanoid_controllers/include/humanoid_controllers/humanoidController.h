@@ -84,6 +84,7 @@ class humanoidController{
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr targetVelPub_;
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr targetKpPub_;
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr targetKdPub_;
+  rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr contactForcePub_;
 
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr vs_xianyanPub_;
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr vs_basePub_;//估计的足端速度

@@ -299,7 +299,7 @@ def main():
         f"（2026-10-12 修正）；旧口径「回到原点±{a.eps_pos}m」="
         f"{t_rec_pos if np.isfinite(t_rec_pos) else 'NA'} s（t_rec_pos，"
         f"对站立/行走工况天然不满足，不参与判定）",
-        f"hiproll_tau_peak={hip_peak:.2f} Nm (table2.4: need 143.89, peak 220)",
+        f"hiproll_tau_peak={hip_peak:.2f} Nm (table2.4: need 143.89, peak 396 (SETZ120))",
         ("solve_time_push: mpc mean/p99/max="
          + "/".join(f"{mpc_st[k]:.2f}" for k in ("mean", "p99", "max"))
          if mpc_st else "solve_time_push: mpc NA")
