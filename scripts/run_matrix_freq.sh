@@ -39,19 +39,20 @@ run_cell() {
   fi
 
   echo "[matrix] === $name (MPC ${mpc} Hz / WBC ${wbc} Hz, cond $cond) ==="
+  # 注意（2026-12-16 教训）：${var:+KEY=val} 展开出的 KEY=val 不被 bash 当赋值前缀，
+  # 会被当命令名执行（"没有那个文件或目录"/"未找到命令"）。一律用 env 显式传环境变量。
+  local envs=(env WBC_RATE_HZ="$wbc")
+  [ -n "$task_env" ] && envs+=(TASK_FILE="$task_env")
   case "$cond" in
     A)
-      WBC_RATE_HZ="$wbc" ${task_env:+TASK_FILE="$task_env"} \
-        "$RA9_DIR/scripts/run_experiment.sh" "$name" trot 0.3 20 15
+      "${envs[@]}" "$RA9_DIR/scripts/run_experiment.sh" "$name" trot 0.3 20 15
       ;;
     B)
-      WBC_RATE_HZ="$wbc" ${task_env:+TASK_FILE="$task_env"} \
-        CMD_VEL_MODE=profile CMD_VEL_PROFILE="0.1:8;0.3:8;0.1:8" \
+      "${envs[@]}" CMD_VEL_MODE=profile CMD_VEL_PROFILE="0.1:8;0.3:8;0.1:8" \
         "$RA9_DIR/scripts/run_experiment.sh" "$name" trot 0.1 24 28
       ;;
     C)
-      WBC_RATE_HZ="$wbc" ${task_env:+TASK_FILE="$task_env"} \
-        PUSH_DIR=lat PUSH_IMPULSE=6.2 \
+      "${envs[@]}" PUSH_DIR=lat PUSH_IMPULSE=6.2 \
         "$RA9_DIR/scripts/run_experiment.sh" "$name" trot 0.1 30 25
       ;;
     *) echo "[matrix] ERROR 未知工况 $cond"; return 1 ;;
