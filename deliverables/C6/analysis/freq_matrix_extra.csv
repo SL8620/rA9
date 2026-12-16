@@ -1,0 +1,2 @@
+run,cfg,cond,rep,win_start,foot_rmse_xy,foot_rmse_l_foot_toe,foot_rmse_r_foot_toe,foot_rmse_l_foot_heel,foot_rmse_r_foot_heel,foot_z_bias,fk_sanity,tau_rate_rms,tau_rate_p95,tau_rate_max
+sim_freq_B_A_01,B,A,01,41.9,0.0588,0.0583,0.0590,0.0585,0.0592,-0.1120,toe_z_min=-0.003m,488.1,274.7,20091.2

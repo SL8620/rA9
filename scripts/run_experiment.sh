@@ -259,6 +259,11 @@ task_file_used=${TASK_FILE:-"(default) install/.../config/mpc/task_.info"}
 task_file_sha=$(sha256sum "${TASK_FILE:-$RA9_DIR/install/humanoid_interface/share/humanoid_interface/config/mpc/task_.info}" 2>/dev/null | cut -c1-12)
 mpc_hz=$(grep -E 'mpcDesiredFrequency' "${TASK_FILE:-$RA9_DIR/install/humanoid_interface/share/humanoid_interface/config/mpc/task_.info}" 2>/dev/null | head -1 | grep -oE '[0-9]+' | head -1)
 wbc_hz=${WBC_RATE_HZ:-500}
+wbc_delay_ms=${WBC_DELAY_MS:-0}
+mpc_delay_ms=${MPC_DELAY_MS:-0}
+mpc_hold_period_ms=${MPC_HOLD_PERIOD_MS:-0}
+wbc_hold_on_overrun=${WBC_HOLD_ON_OVERRUN:-0}
+wbc_budget_ms=${WBC_BUDGET_MS:-2.0}
 mjcf_sha=$(sha256sum "${MJCXML_PATH:-$RA9_DIR/install/humanoid_legged_description/share/humanoid_legged_description/mjcf/humanoid_legged_control_.xml}" 2>/dev/null | cut -c1-12)
 torque_limits_task=$(python3 -c "
 import re

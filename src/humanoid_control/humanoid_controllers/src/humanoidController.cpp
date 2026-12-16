@@ -6,6 +6,10 @@
 
 #include "humanoid_controllers/humanoidController.h"
 
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+
 #include <ocs2_centroidal_model/AccessHelperFunctions.h>
 #include <ocs2_centroidal_model/CentroidalModelPinocchioMapping.h>
 #include <ocs2_core/thread_support/ExecuteAndSleep.h>
@@ -227,7 +231,7 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
     wbcSolveTimePub_->publish(solveTimeMsg);
   }
 
-  const vector_t& torque = x.tail(jointNum_);
+  vector_t torque = x.tail(jointNum_);
   const vector_t& wbc_planned_joint_acc = x.segment(6, jointNum_);
   const vector_t& wbc_planned_body_acc = x.head(6);
   const vector_t& wbc_planned_contact_force = x.segment(6 + jointNum_, wbc_->getContactForceSize());
@@ -241,6 +245,28 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
   velDes = velDes + wbc_planned_joint_acc * dt;
   
   posDes += joint_pos_bias_;
+
+  // 附加仿真（超时保持对照，2026-12-16）：WBC_HOLD_ON_OVERRUN=1 且本周期求解
+  // 超过 WBC_BUDGET_MS（默认 2.0）时，沿用上一周期的力矩/位置/速度指令。
+  // 默认不启用，行为与原版一致。
+  {
+    static const bool wbcHoldOnOverrun = (std::getenv("WBC_HOLD_ON_OVERRUN") != nullptr);
+    static const double wbcBudgetMs = (std::getenv("WBC_BUDGET_MS") != nullptr)
+        ? std::atof(std::getenv("WBC_BUDGET_MS")) : 2.0;
+    static vector_t lastTorque, lastPosDes, lastVelDes;
+    static bool haveLast = false;
+    const bool overrun = wbcTimer_.getLastIntervalInMilliseconds() > wbcBudgetMs;
+    if (wbcHoldOnOverrun && overrun && haveLast) {
+      torque = lastTorque;
+      posDes = lastPosDes;
+      velDes = lastVelDes;
+    } else if (torque.allFinite() && posDes.allFinite() && velDes.allFinite()) {
+      lastTorque = torque;
+      lastPosDes = posDes;
+      lastVelDes = velDes;
+      haveLast = true;
+    }
+  }
 
   // Safety check, if failed, stop the controller
   if (!safetyChecker_->check(currentObservation_, optimizedState, optimizedInput)) {
@@ -426,13 +452,35 @@ void humanoidController::setupMrt() {
   mpcMrtInterface_->initRollout(&HumanoidInterface_->getRollout());
   mpcTimer_.reset();
 
+  // 附加仿真实验（延迟/超时保持对照，2026-12-16）：
+  //   MPC_DELAY_MS       —— 策略延迟注入：advanceMpc 后人为延后策略可用
+  //   MPC_HOLD_PERIOD_MS —— 保持策略对照：策略刷新按住到该周期（求解超时后的
+  //                         保持行为代理；等效更低的策略更新率，策略龄随周期增长）
+  // 两者仅经环境变量启用，默认 0 = 行为与原版完全一致。
+  const double mpcDelayMs = (std::getenv("MPC_DELAY_MS") != nullptr)
+      ? std::atof(std::getenv("MPC_DELAY_MS")) : 0.0;
+  const double mpcHoldPeriodMs = (std::getenv("MPC_HOLD_PERIOD_MS") != nullptr)
+      ? std::atof(std::getenv("MPC_HOLD_PERIOD_MS")) : 0.0;
+
   controllerRunning_ = true;
   mpcThread_ = std::thread([&]() {
+    auto lastAdvance = std::chrono::steady_clock::now() - std::chrono::hours(1);
     while (controllerRunning_) {
       try {
         executeAndSleep(
             [&]() {
               if (mpcRunning_) {
+                // 保持策略：距上次求解不足 hold 周期则跳过（策略维持旧解）
+                if (mpcHoldPeriodMs > 0.0) {
+                  const auto now = std::chrono::steady_clock::now();
+                  const double sinceMs =
+                      std::chrono::duration_cast<std::chrono::duration<double, std::milli>>(
+                          now - lastAdvance).count();
+                  if (sinceMs < mpcHoldPeriodMs) {
+                    return;
+                  }
+                  lastAdvance = now;
+                }
                 mpcTimer_.startTimer();
                 mpcMrtInterface_->advanceMpc();
                 mpcTimer_.endTimer();
@@ -440,6 +488,9 @@ void humanoidController::setupMrt() {
                   std_msgs::msg::Float64 solveTimeMsg;
                   solveTimeMsg.data = mpcTimer_.getLastIntervalInMilliseconds();
                   mpcSolveTimePub_->publish(solveTimeMsg);
+                }
+                if (mpcDelayMs > 0.0) {
+                  std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(mpcDelayMs));
                 }
               }
             },

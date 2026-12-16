@@ -56,6 +56,13 @@ int main(int argc, char** argv){
     }
     std::cerr << "[humanoid_controller_node] WBC loop rate = " << wbcRateHz << " Hz" << std::endl;
     const Duration desiredDuration(1.0 / wbcRateHz);
+    // 附加仿真（延迟注入对照，2026-12-16）：WBC_DELAY_MS 在每周期 update 后
+    // 额外延迟，模拟执行环计算/通信延迟；默认 0 = 行为与原版一致。
+    double wbcDelayMs = 0.0;
+    if (const char* wbcDelayEnv = std::getenv("WBC_DELAY_MS")) {
+        wbcDelayMs = std::atof(wbcDelayEnv);
+        if (wbcDelayMs < 0.0) { wbcDelayMs = 0.0; }
+    }
 
     while(rclcpp::ok()){
         if (!pause_flag)
@@ -78,6 +85,11 @@ int main(int argc, char** argv){
             // Control
             // let the controller compute the new command (via the controller manager)
             controller.update(node->get_clock()->now(), elapsedTime_);
+
+            // 附加仿真：延迟注入（见上）
+            if (wbcDelayMs > 0.0) {
+                std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(wbcDelayMs));
+            }
 
             // Sleep
             const auto sleepTill = currentTime + std::chrono::duration_cast<Clock::duration>(desiredDuration);
