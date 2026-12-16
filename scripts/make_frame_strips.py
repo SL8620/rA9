@@ -66,15 +66,19 @@ IMU_OFFSET = np.array([-0.3605, 0.0, -0.133])   # MJCF <body name="site" pos=...
 _model = mujoco.MjModel.from_xml_path(MJCF)
 _model.vis.global_.offwidth = 1600      # 离屏缓冲默认 640x480 不够 300dpi 帧
 _model.vis.global_.offheight = 1200
-# 图件清洁化：地板去网格贴图（纯浅灰）、隐藏 site 标记点（红黑点噪音）
+# 图件清洁化：地板去网格贴图（纯浅灰）；碰撞体（group 0 的 box/capsule，
+# 视觉 mesh 在 group 1）挪到组 2 统一隐藏——碰撞块叠在机体上是图中"很多块"的来源
 for _g in range(_model.ngeom):
     if _model.geom_type[_g] == mujoco.mjtGeom.mjGEOM_PLANE:
         _model.geom_matid[_g] = -1
         _model.geom_rgba[_g] = [0.93, 0.93, 0.93, 1.0]
+    elif _model.geom_group[_g] == 0:
+        _model.geom_group[_g] = 2
 _data = mujoco.MjData(_model)
 renderer = mujoco.Renderer(_model, height=880, width=700)
 _opt = mujoco.MjvOption()
 _opt.sitegroup[:] = 0          # 隐藏 site 标记（红黑点噪音）
+_opt.geomgroup[2] = 0          # 隐藏碰撞体（见上）
 _opt.flags[mujoco.mjtVisFlag.mjVIS_TRANSPARENT] = False
 
 
