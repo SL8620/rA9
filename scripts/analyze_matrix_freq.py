@@ -27,16 +27,22 @@ COND_ORDER = ["A", "B", "C"]
 
 
 def run_analysis(run_dir):
-    summary = os.path.join(run_dir, "analysis", "summary.txt")
-    if os.path.exists(summary) and not os.environ.get("FORCE"):
-        return
     bag = os.path.join(run_dir, "bag")
     name = os.path.basename(run_dir)
     cond = name.split("_")[3] if len(name.split("_")) >= 4 else "A"
-    script = "analyze_push.py" if cond == "C" else "analyze_walk.py"
-    print(f"[analyze] {name} ({script})")
-    subprocess.run([sys.executable, os.path.join(RA9, "scripts", script), bag],
-                   check=False, capture_output=True, text=True)
+    # 接口注意：analyze_walk.py 吃 bag 目录（出 summary.txt/metrics.csv），
+    # analyze_push.py 吃 run 目录（只出 push_summary.txt）；C 工况两者都要跑。
+    jobs = [("analyze_walk.py", bag, "summary.txt")]
+    if cond == "C":
+        jobs.append(("analyze_push.py", run_dir, "push_summary.txt"))
+    for script, target, marker in jobs:
+        if os.path.exists(os.path.join(run_dir, "analysis", marker)) and not os.environ.get("FORCE"):
+            continue
+        print(f"[analyze] {name} ({script})")
+        r = subprocess.run([sys.executable, os.path.join(RA9, "scripts", script), target],
+                           check=False, capture_output=True, text=True)
+        if r.returncode != 0:
+            print(f"[analyze] WARN {name}/{script} 退出码 {r.returncode}: {r.stderr[-300:]}")
 
 
 def load_metrics(run_dir):
@@ -51,7 +57,11 @@ def load_metrics(run_dir):
     txt = ""
     if os.path.exists(summary):
         txt = open(summary, encoding="utf-8").read()
-    return m, txt
+    push = os.path.join(run_dir, "analysis", "push_summary.txt")
+    ptxt = ""
+    if os.path.exists(push):
+        ptxt = open(push, encoding="utf-8").read()
+    return m, txt, ptxt
 
 
 def pick(m, txt, key, pattern, group=None):
@@ -83,7 +93,7 @@ def main():
     for run_dir in runs:
         name = os.path.basename(run_dir)
         run_analysis(run_dir)
-        m, txt = load_metrics(run_dir)
+        m, txt, ptxt = load_metrics(run_dir)
         parts = name.split("_")
         cfg, cond, rep = (parts[2], parts[3], parts[4]) if len(parts) >= 5 else ("?", "?", "?")
         status = pick(m, txt, "status.status", r"STATUS:\s*(\w+)")
@@ -114,6 +124,13 @@ def main():
                                 r"WBC:.*max ([\d.]+) \| budget")),
             "wbc_over": fmt(pick(m, txt, "solve_time.wbc.over_budget_pct",
                                  r"WBC:.*over ([\d.]+)%")),
+            "push_status": (re.search(r"STATUS:\s*([^\n(]+)", ptxt).group(1).strip()
+                            if re.search(r"STATUS:", ptxt) else "NA"),
+            "dphi_max": pick(m, ptxt, "recovery.dphi_max", r"dphi_max=([\d.]+)"),
+            "dy_max": pick(m, ptxt, "recovery.dy_max", r"dy_max=([\d.]+)"),
+            "t_rec": pick(m, ptxt, "recovery.t_rec", r"t_rec=([\d.]+|NA)"),
+            "hiproll_peak": pick(m, ptxt, "recovery.hiproll_tau_peak",
+                                 r"hiproll_tau_peak=([\d.]+)"),
         }
         rows.append(row)
 
@@ -125,15 +142,17 @@ def main():
     cols = ["run", "cfg", "cond", "rep", "status", "rtf", "capture_pct", "vx_rmse",
             "agree_pct", "switch_err_ms", "torque_rms",
             "mpc_mean", "mpc_p99", "mpc_max", "mpc_over",
-            "wbc_mean", "wbc_p99", "wbc_max", "wbc_over"]
+            "wbc_mean", "wbc_p99", "wbc_max", "wbc_over",
+            "push_status", "dphi_max", "dy_max", "t_rec", "hiproll_peak"]
     with open(OUT_CSV, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         w.writerows(rows)
 
     header = ("| run | 配置 | 工况 | rep | STATUS | RTF | 捕获% | vx RMSE | agree% "
-              "| switch_err | τ RMS | MPC mean/p99/max | MPC超 | WBC mean/p99/max | WBC超 |")
-    sep = "|" + "---|" * 16
+              "| switch_err | τ RMS | MPC mean/p99/max | MPC超 | WBC mean/p99/max | WBC超 "
+              "| 恢复 | dphi_max | dy_max | t_rec | 髋滚转峰 |")
+    sep = "|" + "---|" * 21
     lines = ["# 调频对照矩阵汇总", "",
              f"生成: {subprocess.run(['date', '-Iseconds'], capture_output=True, text=True).stdout.strip()}",
              "", header, sep]
@@ -143,7 +162,9 @@ def main():
             f"| {r['rtf']} | {r['capture_pct']} | {r['vx_rmse']} | {r['agree_pct']} "
             f"| {r['switch_err_ms']} | {r['torque_rms']} "
             f"| {r['mpc_mean']}/{r['mpc_p99']}/{r['mpc_max']} | {r['mpc_over']} "
-            f"| {r['wbc_mean']}/{r['wbc_p99']}/{r['wbc_max']} | {r['wbc_over']} |")
+            f"| {r['wbc_mean']}/{r['wbc_p99']}/{r['wbc_max']} | {r['wbc_over']} "
+            f"| {r['push_status']} | {r['dphi_max']} | {r['dy_max']} | {r['t_rec']} "
+            f"| {r['hiproll_peak']} |")
     with open(OUT_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print(f"[analyze] {len(rows)} run 汇总 -> {OUT_MD}")
