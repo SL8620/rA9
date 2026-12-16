@@ -42,8 +42,14 @@ LAUNCH_TELEOP="${LAUNCH_TELEOP:-false}"
 LAUNCH_RVIZ="${LAUNCH_RVIZ:-false}"
 LAUNCH_RENDER="${LAUNCH_RENDER:-false}"
 echo "[run] launch flags: teleop:=$LAUNCH_TELEOP rviz:=$LAUNCH_RVIZ render:=$LAUNCH_RENDER"
+# TASK_FILE：MPC 配置变体（调频实验 M 组改 mpcDesiredFrequency）。默认 task_.info。
+TASK_FILE="${TASK_FILE:-}"
+TASK_ARG=""
+if [ -n "$TASK_FILE" ]; then
+  TASK_ARG="taskFile:=$TASK_FILE"
+fi
 ros2 launch humanoid_controllers load_cheat_controller.launch.py \
-  teleop:=$LAUNCH_TELEOP rviz:=$LAUNCH_RVIZ render:=$LAUNCH_RENDER > "$OUT/launch.log" 2>&1 &
+  teleop:=$LAUNCH_TELEOP rviz:=$LAUNCH_RVIZ render:=$LAUNCH_RENDER $TASK_ARG > "$OUT/launch.log" 2>&1 &
 LAUNCH_PID=$!
 trap 'kill $LAUNCH_PID 2>/dev/null; sleep 2; pkill -f "cheat_controller_node" 2>/dev/null; pkill -f "humanoid_mujoco_sim/humanoid_sim" 2>/dev/null; pkill -f "humanoid_target_trajectories_publisher" 2>/dev/null; pkill -f "humanoid_gait_command" 2>/dev/null; pkill -f "humanoid_mujoco_sim/teleop" 2>/dev/null; pkill -f rviz2 2>/dev/null; pkill -9 -f "ros2 topic" 2>/dev/null; pkill -9 -f "robot_state_publisher" 2>/dev/null; if [ -n "${BAG_PID:-}" ]; then kill -TERM $BAG_PID 2>/dev/null; for i in $(seq 1 60); do kill -0 $BAG_PID 2>/dev/null || break; sleep 1; done; kill -9 $BAG_PID 2>/dev/null; fi' EXIT
 
@@ -151,7 +157,8 @@ case "$CMD_VEL_MODE" in
   continuous) CMD_VEL_DUR="$DURATION" ;;
   burst)      CMD_VEL_DUR=2 ;;
   none)       CMD_VEL_DUR=0 ;;
-  *) echo "[run] ERROR: 未知 CMD_VEL_MODE '$CMD_VEL_MODE'（continuous/burst/none）"; exit 1 ;;
+  profile)    CMD_VEL_DUR=0 ;;   # 段序列见下，由 CMD_VEL_PROFILE 定义
+  *) echo "[run] ERROR: 未知 CMD_VEL_MODE '$CMD_VEL_MODE'（continuous/burst/none/profile）"; exit 1 ;;
 esac
 if [ "$CMD_VEL_DUR" -gt 0 ]; then
   ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: $CMD_VX, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}" >/dev/null 2>&1 &
@@ -159,6 +166,18 @@ if [ "$CMD_VEL_DUR" -gt 0 ]; then
   if [ "$CMD_VEL_MODE" = "burst" ]; then
     ( sleep "$CMD_VEL_DUR"; kill "$CMDVEL_PID" 2>/dev/null ) &
   fi
+fi
+# profile 模式（变速工况 B）：CMD_VEL_PROFILE="v:dur;v:dur;..." 段序列依次发布
+#   例 0.1:8;0.3:8;0.1:8 = 0.1 m/s 走 8s → 0.3 m/s 8s → 0.1 m/s 8s
+if [ "$CMD_VEL_MODE" = "profile" ]; then
+  : "${CMD_VEL_PROFILE:?profile 模式需要 CMD_VEL_PROFILE='v:dur;v:dur;...'}"
+  (
+    for seg in ${CMD_VEL_PROFILE//;/ }; do
+      V="${seg%%:*}"; D="${seg##*:}"
+      timeout --kill-after=2 "$D" ros2 topic pub -r 20 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: $V, y: 0.0, z: 0.0}, angular: {x: 0.0, y: 0.0, z: 0.0}}" >/dev/null 2>&1
+    done
+  ) &
+  CMDVEL_PID=$!
 fi
 echo "[run] cmd_vx=$CMD_VX mode=$CMD_VEL_MODE for ${DURATION}s"
 
@@ -216,6 +235,7 @@ name=$NAME
 gait=$GAIT
 cmd_vx=$CMD_VX
 cmd_vel_mode=$CMD_VEL_MODE
+cmd_vel_profile=${CMD_VEL_PROFILE:-}
 pre_unpause_wait_s=$PRE_UNPAUSE_WAIT
 launch_teleop=$LAUNCH_TELEOP
 launch_rviz=$LAUNCH_RVIZ
@@ -235,6 +255,10 @@ git_commit=$(git -C "$RA9_DIR" rev-parse HEAD)
 git_dirty=$(git -C "$RA9_DIR" status --porcelain | wc -l)
 mjcxml_path=${MJCXML_PATH:-"(default) humanoid_legged_control_.xml"}
 task_info_sha=$(sha256sum "$RA9_DIR/src/humanoid_control/humanoid_interface/config/mpc/task_.info" | cut -c1-12)
+task_file_used=${TASK_FILE:-"(default) install/.../config/mpc/task_.info"}
+task_file_sha=$(sha256sum "${TASK_FILE:-$RA9_DIR/install/humanoid_interface/share/humanoid_interface/config/mpc/task_.info}" 2>/dev/null | cut -c1-12)
+mpc_hz=$(grep -E 'mpcDesiredFrequency' "${TASK_FILE:-$RA9_DIR/install/humanoid_interface/share/humanoid_interface/config/mpc/task_.info}" 2>/dev/null | head -1 | grep -oE '[0-9]+' | head -1)
+wbc_hz=${WBC_RATE_HZ:-500}
 mjcf_sha=$(sha256sum "${MJCXML_PATH:-$RA9_DIR/install/humanoid_legged_description/share/humanoid_legged_description/mjcf/humanoid_legged_control_.xml}" 2>/dev/null | cut -c1-12)
 torque_limits_task=$(python3 -c "
 import re

@@ -4,6 +4,7 @@
 
 #include "humanoid_controllers/humanoidController.h"
 #include <thread>
+#include <cstdlib>
 
 using Duration = std::chrono::duration<double>;
 using Clock = std::chrono::high_resolution_clock;
@@ -46,12 +47,20 @@ int main(int argc, char** argv){
     });
     spin_thread.detach();
 
+    // WBC/执行环频率（默认 500 Hz）。调频实验（论文调频对照组）用 WBC_RATE_HZ 覆盖。
+    // 该环同时承担状态估计、策略评估与关节伺服指令发布，改频率=执行层整体调频。
+    double wbcRateHz = 500.0;
+    if (const char* wbcRateEnv = std::getenv("WBC_RATE_HZ")) {
+        wbcRateHz = std::atof(wbcRateEnv);
+        if (wbcRateHz <= 0.0) { wbcRateHz = 500.0; }
+    }
+    std::cerr << "[humanoid_controller_node] WBC loop rate = " << wbcRateHz << " Hz" << std::endl;
+    const Duration desiredDuration(1.0 / wbcRateHz);
+
     while(rclcpp::ok()){
         if (!pause_flag)
         {
             const auto currentTime = Clock::now();
-            // Compute desired duration rounded to clock decimation
-            const Duration desiredDuration(1.0 / 500);
 
             // Get change in time
             Duration time_span = std::chrono::duration_cast<Duration>(currentTime - lastTime);
