@@ -15,7 +15,7 @@
 set -u
 RA9_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CONDS="A C"
-GROUPS="L1 L2 T1 T2"
+GRP_LIST="L1 L2 T1 T2"
 
 group_env() {
   case "$1" in
@@ -49,7 +49,7 @@ run_c() {
 
 REP="${REP:-01}"
 FAILED=""
-for grp in $GROUPS; do
+for grp in $GRP_LIST; do
   case " $* " in *" $grp "*) ;; *) [ "$#" -gt 0 ] && continue ;; esac
   if run_a "$grp" "$REP"; then
     echo "[addon] OK ${grp}_A"
