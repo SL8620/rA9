@@ -60,6 +60,7 @@ run_cell() {
 }
 
 FAILED=""
+REP="${REP:-01}"
 if [ "$#" -gt 0 ]; then
   CELLS="$*"
 else
@@ -69,7 +70,7 @@ fi
 
 for cell in $CELLS; do
   cfg="${cell%%_*}"; cond="${cell##*_}"
-  if run_cell "$cfg" "$cond" 01; then
+  if run_cell "$cfg" "$cond" "$REP"; then
     echo "[matrix] OK $cell"
   else
     echo "[matrix] FAIL $cell"
