@@ -180,19 +180,24 @@ def transition_metrics(raw, params):
         return {}
     segs = [(float(s.split(":")[0]), float(s.split(":")[1])) for s in prof.split(";")]
     cv_t = np.array([float(r[0]) for r in raw["/cmd_vel"]])
+    cv_v = np.array([float(r[1]) for r in raw["/cmd_vel"]])
     gt = np.array([[float(x) for x in r] for r in raw["/ground_truth/state"]])
     if len(cv_t) == 0 or len(gt) == 0:
         return {}
-    t0 = cv_t[0]                                         # profile 起点
     out = {}
-    # 阶跃时刻 = 每段起点（第 2 段起）
-    tacc = t0
+    # 阶跃时刻按 /cmd_vel 实际阶跃值定位——注意 profile 前有 ~8 s 零速重锚段
+    # （run_experiment 3.5 步），不能用"首个 cmd_vel + 段时长"推算（2026-12-16 教训：
+    # 第一版那样算出的调节时间虚高到 38 s，实为窗口错位）。
+    t_prev = cv_t[0]
     step_id = 0
     for i in range(1, len(segs)):
-        tacc += segs[i - 1][1]
-        step_id += 1
-        t_step = tacc
         v_new = segs[i][0]
+        step_id += 1
+        sel = (np.abs(cv_v - v_new) < 0.01) & (cv_t > t_prev + 1.0)
+        if not sel.any():
+            continue
+        t_step = float(cv_t[sel][0])
+        t_prev = t_step
         # 基座前向速度序列（平滑 0.5 s 均值）
         tt = gt[:, 0]
         vx = gt[:, 8]
@@ -269,6 +274,12 @@ def main():
     cols = ["run", "cfg", "cond", "rep", "win_start", "foot_rmse_xy"]
     cols += [f"foot_rmse_{f}" for f in FEET]
     cols += ["foot_z_bias", "fk_sanity", "tau_rate_rms", "tau_rate_p95", "tau_rate_max"]
+    # 增量合并：保留既有 CSV 中本次未重算的 run（指定 run 重算时不丢其它行）
+    if os.path.exists(OUT_CSV) and len(sys.argv) > 1:
+        old = {r["run"]: r for r in csv.DictReader(open(OUT_CSV))}
+        for name, r in old.items():
+            if name not in {x["run"] for x in rows}:
+                rows.append(r)
     tcols = sorted({c for r in rows for c in r if c.startswith("step")})
     cols += tcols
     os.makedirs(os.path.dirname(OUT_CSV), exist_ok=True)
