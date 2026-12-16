@@ -72,7 +72,7 @@ for _g in range(_model.ngeom):
         _model.geom_matid[_g] = -1
         _model.geom_rgba[_g] = [0.93, 0.93, 0.93, 1.0]
 _data = mujoco.MjData(_model)
-renderer = mujoco.Renderer(_model, height=640, width=800)
+renderer = mujoco.Renderer(_model, height=880, width=700)
 _opt = mujoco.MjvOption()
 _opt.sitegroup[:] = 0          # 隐藏 site 标记（红黑点噪音）
 _opt.flags[mujoco.mjtVisFlag.mjVIS_TRANSPARENT] = False
@@ -168,34 +168,26 @@ def steady_window(run_dir):
     return None
 
 
-def strip(frames, titles, header, footer, out_path, arrow=None):
-    """帧条拼图：frames=图片列表, titles=逐帧小标, header/footer=条头/条脚注记。
-    arrow=(帧序号, 起点xy∈[0,1], 终点xy∈[0,1], 文字) 画力方向箭头。"""
+def strip(frames, labels, out_path):
+    """学术连续帧版式（仿实机行走序列图）：帧直接并排、无边框、无横幅，
+    逐帧下方居中 '(a) t = 0.00 s（标注）'，字母加粗与时间分色排。
+    labels = [(tag, txt), ...] 与 frames 等长。其余信息（速度/试次/判据）
+    一律放图注，不入图。"""
     n = len(frames)
-    fig_w = 3.0 * n
-    fig, axes = plt.subplots(1, n, figsize=(fig_w, 3.05), dpi=300)
+    fig, axes = plt.subplots(1, n, figsize=(2.35 * n, 3.35), dpi=300)
     axes = np.atleast_1d(axes)
-    for ax, img, title in zip(axes, frames, titles):
+    for ax, img, (tag, txt) in zip(axes, frames, labels):
         ax.imshow(img)
-        ax.set_title(title, fontsize=11, pad=6)
         ax.set_xticks([])
         ax.set_yticks([])
         for s in ax.spines.values():
-            s.set_edgecolor("#888888")
-    if arrow is not None:
-        k, (x0, y0), (x1, y1), txt = arrow
-        axk = axes[k]
-        axk.annotate("", xy=(x1, y1), xytext=(x0, y0),
-                     arrowprops=dict(arrowstyle="-|>", lw=2.2, color="#cc0000"),
-                     xycoords="axes fraction")
-        axk.text((x0 + x1) / 2, (y0 + y1) / 2 + 0.06, txt, fontsize=10.5,
-                 color="#cc0000", ha="center", va="bottom",
-                 bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="#cc0000", lw=0.8))
-    fig.suptitle(header, fontsize=12.5, y=0.99)
-    fig.text(0.5, 0.015, footer, fontsize=10.5, ha="center",
-             bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#999999", lw=0.6))
-    fig.tight_layout(rect=(0, 0.055, 1, 0.955))
-    fig.savefig(out_path, facecolor="white")
+            s.set_visible(False)
+        ax.text(0.5, -0.045, tag, transform=ax.transAxes, ha="right", va="top",
+                fontsize=14, fontweight="bold")
+        ax.text(0.5, -0.045, " " + txt, transform=ax.transAxes, ha="left",
+                va="top", fontsize=13)
+    fig.subplots_adjust(wspace=0.035, left=0.008, right=0.992, top=0.992, bottom=0.115)
+    fig.savefig(out_path, facecolor="white", bbox_inches="tight", pad_inches=0.03)
     plt.close(fig)
     print(f"[frames] -> {out_path}")
 
@@ -214,21 +206,19 @@ def make_p06(run_name="sim_freq_B_A_01"):
     x_mid = float(np.mean([r[1] for r in gt if win[0] <= r[0] <= win[1]]))
     cam = mujoco.MjvCamera()
     cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-    cam.lookat = [x_mid, 0.0, 0.55]
-    cam.distance = 2.4
-    cam.azimuth = 270          # 机器人朝 +x，270° 下行走方向=画面从左到右
-    cam.elevation = -8
+    cam.lookat = [x_mid, 0.0, 0.62]
+    cam.distance = 1.80          # 紧凑裁剪：机器人占满画幅（仿实机序列图版式）
+    cam.azimuth = 270            # 机器人朝 +x，270° 下行走方向=画面从左到右
+    cam.elevation = -5
 
-    frames, titles = [], []
-    for t in times:
+    frames, labels = [], []
+    letters = "abcdefghijkl"
+    for i, t in enumerate(times):
         frames.append(render_frame(raw, t, cam))
         rel = t - t_start
-        rel = 0.0 if abs(rel) < 0.005 else rel
-        titles.append(f"t = {rel:+.2f} s\n{support_label(raw, t)}")
-    header = (f"平地行走连续帧（0.3 m/s，{run_name}，trot 周期 0.9 s）")
-    footer = "机位与尺度固定；支撑侧按实测接触标志标注（左/右/双支撑）"
-    strip(frames, titles, header, footer,
-          os.path.join(OUT_DIR, "fig_P06_walk_frames.png"))
+        labels.append((f"({letters[i]})",
+                       f"t = {rel:.2f} s（{support_label(raw, t)}）"))
+    strip(frames, labels, os.path.join(OUT_DIR, "fig_P06_walk_frames.png"))
 
 
 def make_p07(run_name="sim_freq_W1_C_01"):
@@ -279,26 +269,19 @@ def make_p07(run_name="sim_freq_W1_C_01"):
     y_mid = float(np.mean([r[2] for r in gt if t_push - 1 <= r[0] <= t_push + 3]))
     cam = mujoco.MjvCamera()
     cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-    cam.lookat = [x_mid, y_mid, 0.55]
-    cam.distance = 2.7
+    cam.lookat = [x_mid, y_mid, 0.60]
+    cam.distance = 2.05
     cam.azimuth = 235          # 3/4 视角：侧向偏离（+y）在此视角才可见；纯侧视 +y 是景深方向
-    cam.elevation = -10
+    cam.elevation = -6
 
-    frames, titles = [], []
-    for t in times:
+    frames, labels = [], []
+    letters = "abcdefghijkl"
+    for i, t in enumerate(times):
         frames.append(render_frame(raw, t, cam))
-        tag = label_of[t]
         rel = t - t_push
-        rel = 0.0 if abs(rel) < 0.005 else rel
-        titles.append(f"t = {rel:+.2f} s（{tag}）")
-    header = (f"侧向冲击恢复连续帧（0.1 m/s 行走，{run_name}，W1 组 100/100 Hz，"
-              f"冲量 6.2 N·s / 80 ms）")
-    footer = ("恢复判据：姿态角进入 ε 带且基座平滑位移速率 < 0.02 m/s（1.5 s 平滑窗）；"
-              "施力时刻以推力回执为 t = 0")
-    strip(frames, titles, header, footer,
-          os.path.join(OUT_DIR, "fig_P07_recovery_frames.png"),
-          arrow=(1, (0.16, 0.80), (0.38, 0.62),
-                 "侧向冲击 6.2 N·s（+y，垂直行进方向）"))
+        labels.append((f"({letters[i]})",
+                       f"t = {rel:.2f} s（{label_of[t]}）"))
+    strip(frames, labels, os.path.join(OUT_DIR, "fig_P07_recovery_frames.png"))
 
 
 if __name__ == "__main__":
