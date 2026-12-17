@@ -203,7 +203,7 @@ def make_p06(run_name="sim_freq_B_A_01"):
     if not win:
         raise RuntimeError(f"{run_name} 无稳态窗")
     t_start = win[0] + 0.3 * (win[1] - win[0])
-    times = list(np.arange(t_start, t_start + 0.9 + 1e-9, 0.15))[:7]   # 一个 trot 周期
+    times = list(np.arange(t_start, t_start + 0.9 + 1e-9, 0.18))[:6]   # 6 帧覆盖一个 trot 周期
 
     # 固定机位：侧视（azimuth 90），跟随窗口中点的 x，全帧同一参数
     gt = raw["/ground_truth/state"]
@@ -220,8 +220,7 @@ def make_p06(run_name="sim_freq_B_A_01"):
     for i, t in enumerate(times):
         frames.append(render_frame(raw, t, cam))
         rel = t - t_start
-        labels.append((f"({letters[i]})",
-                       f"t = {rel:.2f} s（{support_label(raw, t)}）"))
+        labels.append((f"({letters[i]})", f"t = {rel:.2f} s"))
     strip(frames, labels, os.path.join(OUT_DIR, "fig_P06_walk_frames.png"))
 
 
