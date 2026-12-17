@@ -264,6 +264,10 @@ mpc_delay_ms=${MPC_DELAY_MS:-0}
 mpc_hold_period_ms=${MPC_HOLD_PERIOD_MS:-0}
 wbc_hold_on_overrun=${WBC_HOLD_ON_OVERRUN:-0}
 wbc_budget_ms=${WBC_BUDGET_MS:-2.0}
+nuc_envelope=${NUC_ENVELOPE:-none}
+nuc_cpus=${NUC_CPUS:-}
+nuc_cpu_max=${NUC_CPU_MAX:-}
+nuc_load_threads=${NUC_LOAD_THREADS:-0}
 mjcf_sha=$(sha256sum "${MJCXML_PATH:-$RA9_DIR/install/humanoid_legged_description/share/humanoid_legged_description/mjcf/humanoid_legged_control_.xml}" 2>/dev/null | cut -c1-12)
 torque_limits_task=$(python3 -c "
 import re
