@@ -122,6 +122,7 @@ def foot_rmse(raw, win):
     # 就近取 gt 样本
     pick = np.where(np.abs(gt[idx, 0] - grid) < np.abs(gt[idx - 1, 0] - grid), idx, idx - 1)
     res, toeh, zd = [], [], []
+    markers = {f: np.asarray(raw[MARK_TOPIC[f]], dtype=float).reshape(-1, 4) for f in FEET}
     for k, i in enumerate(pick):
         t = gt[i, 0]
         j = int(np.clip(np.searchsorted(jt_t, t), 1, len(jt_t) - 1))
@@ -138,8 +139,7 @@ def foot_rmse(raw, win):
         toeh.append(feet[:, 2].min())
         per = []
         for fi, f in enumerate(FEET):
-            mt = np.array([float(r[0]) for r in raw[MARK_TOPIC[f]]])
-            mv = np.array([[float(x) for x in r[1:4]] for r in raw[MARK_TOPIC[f]]])
+            mt, mv = markers[f][:, 0], markers[f][:, 1:]
             if len(mt) == 0:
                 per = None
                 break
@@ -201,18 +201,21 @@ def transition_metrics(raw, params):
         # 基座前向速度序列（平滑 0.5 s 均值）
         tt = gt[:, 0]
         vx = gt[:, 8]
-        win = tt >= t_step
-        if win.sum() < 10:
+        changes = cv_t[(cv_t > t_step) & (np.abs(cv_v - v_new) > 0.01)]
+        stop = min(tt[-1], changes[0] if len(changes) else tt[-1])
+        k = round(0.5 * GRID_HZ)
+        # Causal trailing mean, with history before the step and no zero padding.
+        grid = t_step + np.arange(1-k, (stop-t_step)*GRID_HZ) / GRID_HZ
+        if len(grid) < k or grid[0] < tt[0]:
             continue
-        tt2, vx2 = tt[win], vx[win]
-        k = max(1, int(0.5 * GRID_HZ))
-        sm = np.convolve(vx2, np.ones(k) / k, mode="same")
+        tt2 = grid[k-1:]
+        sm = np.convolve(np.interp(grid, tt, vx), np.ones(k) / k, mode="valid")
         err = sm - v_new
         # 调节时间：进入 ±BAND 并保持 HOLD
         settle = float("nan")
-        need = int(HOLD * GRID_HZ)
+        need = round(HOLD * GRID_HZ) + 1
         inb = np.abs(err) <= BAND
-        for j in range(len(inb) - need):
+        for j in range(len(inb) - need + 1):
             if inb[j:j + need].all():
                 settle = tt2[j] - t_step
                 break
@@ -241,35 +244,41 @@ def read_params(run_dir):
     return p
 
 
+def analyze_one(run_dir):
+    name = os.path.basename(run_dir)
+    parts = name.split("_")
+    cfg, cond, rep = (parts[2], parts[3], parts[4]) if len(parts) >= 5 else ("?", "?", "?")
+    print(f"[extra] {name}", flush=True)
+    raw = load_run(run_dir)
+    win = steady_window(run_dir)
+    fr, sanity = foot_rmse(raw, win)
+    tr = torque_rate(raw)
+    row = {"run": name, "cfg": cfg, "cond": cond, "rep": rep,
+           "win_start": f"{win[0]:.1f}" if win else "NA",
+           "foot_rmse_xy": f"{fr.get('ALL', float('nan')):.4f}" if fr else "NA"}
+    for f in FEET:
+        row[f"foot_rmse_{f}"] = f"{fr[f]:.4f}" if f in fr else "NA"
+    row["foot_z_bias"] = f"{fr.get('Z_BIAS', float('nan')):.4f}" if fr else "NA"
+    row["fk_sanity"] = sanity
+    for k, v in tr.items():
+        row[k] = f"{v:.1f}"
+    if cond == "B":
+        for k, v in transition_metrics(raw, read_params(run_dir)).items():
+            row[k] = f"{v:.3f}" if isinstance(v, float) else v
+    return row
+
+
 def main():
     if len(sys.argv) > 1:
         runs = [os.path.join(EXPERIMENTS, r.rstrip("/")) for r in sys.argv[1:]]
     else:
         runs = sorted(os.path.join(EXPERIMENTS, d) for d in os.listdir(EXPERIMENTS)
                       if d.startswith("sim_freq_") and os.path.isdir(os.path.join(EXPERIMENTS, d)))
-    rows = []
-    for run_dir in runs:
-        name = os.path.basename(run_dir)
-        parts = name.split("_")
-        cfg, cond, rep = (parts[2], parts[3], parts[4]) if len(parts) >= 5 else ("?", "?", "?")
-        print(f"[extra] {name}", flush=True)
-        raw = load_run(run_dir)
-        win = steady_window(run_dir)
-        fr, sanity = foot_rmse(raw, win)
-        tr = torque_rate(raw)
-        row = {"run": name, "cfg": cfg, "cond": cond, "rep": rep,
-               "win_start": f"{win[0]:.1f}" if win else "NA",
-               "foot_rmse_xy": f"{fr.get('ALL', float('nan')):.4f}" if fr else "NA"}
-        for f in FEET:
-            row[f"foot_rmse_{f}"] = f"{fr[f]:.4f}" if f in fr else "NA"
-        row["foot_z_bias"] = f"{fr.get('Z_BIAS', float('nan')):.4f}" if fr else "NA"
-        row["fk_sanity"] = sanity
-        for k, v in tr.items():
-            row[k] = f"{v:.1f}"
-        if cond == "B":
-            for k, v in transition_metrics(raw, read_params(run_dir)).items():
-                row[k] = f"{v:.3f}" if isinstance(v, float) else v
-        rows.append(row)
+    from concurrent.futures import ProcessPoolExecutor
+    runs = [d for d in runs if os.path.basename(d).split("_")[2] in
+            {"B","M1","M2","M4","W1","W2","W4"} and int(d.split("_")[-1]) <= 3]
+    with ProcessPoolExecutor(max_workers=int(os.getenv("EXTRA_WORKERS", "4"))) as pool:
+        rows = list(pool.map(analyze_one, runs))
 
     cols = ["run", "cfg", "cond", "rep", "win_start", "foot_rmse_xy"]
     cols += [f"foot_rmse_{f}" for f in FEET]
@@ -284,12 +293,13 @@ def main():
     cols += tcols
     os.makedirs(os.path.dirname(OUT_CSV), exist_ok=True)
     with open(OUT_CSV, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=cols, restval="NA")
+        w = csv.DictWriter(f, lineterminator="\n", fieldnames=cols, restval="NA")
         w.writeheader()
         w.writerows(rows)
 
+    rows = [r for r in rows if open(os.path.join(EXPERIMENTS, r["run"], "analysis", "summary.txt")).readline().startswith("STATUS: VALID")]
     lines = ["# 调频矩阵补算：足端 RMSE / 力矩变化率 / 工况 B 过渡指标", "",
-             "脚本: scripts/analyze_freq_extra.py（数据源 63 run bag）", "",
+             "脚本: scripts/analyze_freq_extra.py（主矩阵63次，聚合排除失效试次）", "",
              "## 按 (配置, 工况) 聚合 mean±std", "",
              "| 配置 | 工况 | 足端RMSE_xy(m) | dτ/dt RMS | dτ/dt P95 | dτ/dt max |",
              "|" + "---|" * 6]
@@ -315,7 +325,7 @@ def main():
               "- marker 位置在 points[0]（pose.position 恒 0），为参考轨迹单点。",
               "- fk_sanity 的 toe_z_min 近 0 为正解/关节序自洽佐证（支撑期足端贴地）。",
               "- 力矩变化率：/targetTorque 统一 100 Hz 重采样后 |dτ/dt|，跨 12 关节合并。",
-              "- 工况 B：调节时间=进入 ±0.02 m/s 带并保持 0.5 s；超调=阶跃方向超出目标峰值；"
+              "- 工况 B：速度插值至100 Hz，取0.5 s后向均值，截断于下一指令。调节时间=进入 ±0.02 m/s 带并保持 0.5 s；超调=阶跃方向超出目标峰值；"
               "rmse3s=阶跃后 3 s 窗。"]
     with open(OUT_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

@@ -200,6 +200,21 @@ def main():
         else:
             ok = ((np.abs(dphi) < eps) & (np.abs(dax) < eps_pos) &
                   (np.abs(dth) < eps))
+        if mode == "att" and os.path.basename(os.path.normpath(run)).startswith("sim_freq_"):
+            # Eq. (6.3): start at force removal, not onset. Keep the composite
+            # metric separate for comparison with historical push reports.
+            end = t_push_wall + float(params["push_duration_ms"]) / 1000
+            start = None
+            for t, inside in zip(gt_t[post], ok[post]):
+                if t < end:
+                    continue
+                if not inside:
+                    start = None
+                elif start is None:
+                    start = t
+                if start is not None and t - start >= thold:
+                    return float(start - end)
+            return float("nan")
         t_post = gt_t[post]
         ok_post = ok[post]
         need = thold

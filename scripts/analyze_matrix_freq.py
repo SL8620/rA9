@@ -37,12 +37,13 @@ def run_analysis(run_dir):
         jobs.append(("analyze_push.py", run_dir, "push_summary.txt"))
     for script, target, marker in jobs:
         if os.path.exists(os.path.join(run_dir, "analysis", marker)) and not os.environ.get("FORCE"):
-            continue
+            if os.path.getmtime(os.path.join(run_dir, "analysis", marker)) >= os.path.getmtime(os.path.join(RA9, "scripts", script)):
+                continue
         print(f"[analyze] {name} ({script})")
         r = subprocess.run([sys.executable, os.path.join(RA9, "scripts", script), target],
                            check=False, capture_output=True, text=True)
         if r.returncode != 0:
-            print(f"[analyze] WARN {name}/{script} 退出码 {r.returncode}: {r.stderr[-300:]}")
+            raise RuntimeError(f"[analyze] WARN {name}/{script} 退出码 {r.returncode}: {r.stderr[-300:]}")
 
 
 def load_metrics(run_dir):
@@ -99,31 +100,11 @@ def main():
         status = pick(m, txt, "status.status", r"STATUS:\s*(\w+)")
         row = {
             "run": name, "cfg": cfg, "cond": cond, "rep": rep, "status": status,
-            "rtf": fmt(pick(m, txt, "recording.rtf", r"RTF:\s*([\d.]+)"), 3),
-            "capture_pct": fmt(pick(m, txt, "recording.capture_pct",
-                                    r"录包捕获率:\s*([\d.]+)"), 1),
-            "vx_rmse": fmt(pick(m, txt, "base_tracking.vx_rmse",
-                                r"RMSE ([\d.]+)\)")),
-            "agree_pct": fmt(pick(m, txt, "contact.agree_pct",
-                                  r"agree ([\d.]+)%")),
-            "switch_err_ms": fmt(pick(m, txt, "contact.switch_err_ms",
-                                      r"switch_err ([\d.]+) ms")),
-            "torque_rms": fmt(pick(m, txt, "torque.rms_total_excl",
-                                   r"torque tracking: rms ([\d.]+)")),
-            "mpc_mean": fmt(pick(m, txt, "solve_time.mpc.mean",
-                                 r"MPC: mean ([\d.]+)")),
-            "mpc_p99": fmt(pick(m, txt, "solve_time.mpc.p99",
-                                r"p99 ([\d.]+), max")),
-            "mpc_max": fmt(pick(m, txt, "solve_time.mpc.max", r"max ([\d.]+) \| budget")),
-            "mpc_over": fmt(pick(m, txt, "solve_time.mpc.over_budget_pct",
-                                 r"MPC:.*over ([\d.]+)%")),
-            "wbc_mean": fmt(pick(m, txt, "solve_time.wbc.mean",
-                                 r"WBC: mean ([\d.]+)")),
-            "wbc_p99": fmt(pick(m, txt, "solve_time.wbc.p99", r"WBC:.*p99 ([\d.]+), max")),
-            "wbc_max": fmt(pick(m, txt, "solve_time.wbc.max",
-                                r"WBC:.*max ([\d.]+) \| budget")),
-            "wbc_over": fmt(pick(m, txt, "solve_time.wbc.over_budget_pct",
-                                 r"WBC:.*over ([\d.]+)%")),
+            "rtf": m.get("base_tracking.rtf", "NA"),
+            "capture_pct": m.get("base_tracking.capture_pct", "NA"),
+            "vx_rmse": m.get("base_tracking.vx_rmse", "NA"),
+            "torque_rms": m.get("torque_tracking.rms_total", "NA"),
+            "t_rec_att": pick(m, ptxt, "recovery.t_rec_att", r"t_rec_att[^>]*> ([0-9.eE+-]+|NA)"),
             "push_status": (re.search(r"STATUS:\s*([^\n(]+)", ptxt).group(1).strip()
                             if re.search(r"STATUS:", ptxt) else "NA"),
             "dphi_max": pick(m, ptxt, "recovery.dphi_max", r"dphi_max=([\d.]+)"),
@@ -132,6 +113,17 @@ def main():
             "hiproll_peak": pick(m, ptxt, "recovery.hiproll_tau_peak",
                                  r"hiproll_tau_peak=([\d.]+)"),
         }
+        if status != "VALID":
+            row["t_rec_att"] = "NA"
+        for key in ("agree_pct", "switch_err_ms"):
+            feet = [m.get(f"contact_timing.{side}.{key}") for side in ("L", "R")]
+            row[key] = sum(map(float, feet)) / 2 if all(feet) else "NA"
+            row["left_"+key], row["right_"+key] = feet
+        for loop in ("mpc", "wbc"):
+            for key in ("mean", "p95", "p99", "max", "over_budget_pct", "budget_ms"):
+                row[loop+"_"+("over" if key == "over_budget_pct" else key)] = m.get(f"solve_time.{loop}.{key}", "NA")
+            if row[loop+"_mean"] != "NA":
+                row[loop+"_period_pct"] = 100 * float(row[loop+"_mean"]) / float(row[loop+"_budget_ms"])
         rows.append(row)
 
     order = {c: i for i, c in enumerate(CFG_ORDER)}
@@ -144,26 +136,29 @@ def main():
             "mpc_mean", "mpc_p99", "mpc_max", "mpc_over",
             "wbc_mean", "wbc_p99", "wbc_max", "wbc_over",
             "push_status", "dphi_max", "dy_max", "t_rec", "hiproll_peak"]
+    cols += ["t_rec_att", "left_agree_pct", "right_agree_pct", "left_switch_err_ms", "right_switch_err_ms"]
+    cols += [loop+"_"+k for loop in ("mpc", "wbc") for k in ("p95","budget_ms","period_pct")]
     with open(OUT_CSV, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=cols)
+        w = csv.DictWriter(f, lineterminator="\n", fieldnames=cols)
         w.writeheader()
         w.writerows(rows)
 
     header = ("| run | 配置 | 工况 | rep | STATUS | RTF | 捕获% | vx RMSE | agree% "
               "| switch_err | τ RMS | MPC mean/p99/max | MPC超 | WBC mean/p99/max | WBC超 "
-              "| 恢复 | dphi_max | dy_max | t_rec | 髋滚转峰 |")
-    sep = "|" + "---|" * 21
+              "| 复合判据 | dphi_max | dy_max | t_rec_att | 髋滚转峰 |")
+    sep = "|" + "---|" * (header.count("|") - 1)
     lines = ["# 调频对照矩阵汇总", "",
              f"生成: {subprocess.run(['date', '-Iseconds'], capture_output=True, text=True).stdout.strip()}",
-             "", header, sep]
-    for r in rows:
+             "接触与换相取双足等权平均。耗时单位为ms，超预算率按各自名义周期计算。失效行只用于计数。", "", header, sep]
+    for raw in rows:
+        r = {k: fmt(v, 5) if k not in ("run","cfg","cond","rep","status","push_status") else v for k,v in raw.items()}
         lines.append(
             f"| {r['run']} | {r['cfg']} | {r['cond']} | {r['rep']} | {r['status']} "
             f"| {r['rtf']} | {r['capture_pct']} | {r['vx_rmse']} | {r['agree_pct']} "
             f"| {r['switch_err_ms']} | {r['torque_rms']} "
             f"| {r['mpc_mean']}/{r['mpc_p99']}/{r['mpc_max']} | {r['mpc_over']} "
             f"| {r['wbc_mean']}/{r['wbc_p99']}/{r['wbc_max']} | {r['wbc_over']} "
-            f"| {r['push_status']} | {r['dphi_max']} | {r['dy_max']} | {r['t_rec']} "
+            f"| {r['push_status']} | {r['dphi_max']} | {r['dy_max']} | {r['t_rec_att']} "
             f"| {r['hiproll_peak']} |")
     with open(OUT_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

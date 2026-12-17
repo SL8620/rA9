@@ -59,8 +59,6 @@ from rosidl_runtime_py.utilities import get_message
 
 FOOT_NAMES = ["L", "R"]                  # 规划侧 2 元素 = [L, R] 整足
 POINT_NAMES = ["LTOE", "RTOE", "LHEEL", "RHEEL"]   # 实测侧 4 元素 = 逐接触点
-MPC_BUDGET_MS = 10.0   # task_.info mpcDesiredFrequency 100 Hz
-WBC_BUDGET_MS = 2.0    # mrtDesiredFrequency 500 Hz
 TAIL_TRIM_S = 0.5      # 稳态窗末端回缩
 DWELL_S = 0.3          # 进入目标带需保持时长
 GAIT_SMOOTH_S = 1.0    # 计划 duty 滑动均值窗长（判步态收敛）
@@ -348,7 +346,7 @@ def guard_bag_size(bag_dir, limit_gb=2.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("bag")
-    ap.add_argument("--cmd", type=float, default=0.3,
+    ap.add_argument("--cmd", type=float, default=None,
                     help="指令速度 vx [m/s]（/cmd_vel 直接就是目标速度，无缩放）")
     ap.add_argument("--out", default=None)
     ap.add_argument("--band", type=float, default=None,
@@ -358,6 +356,18 @@ def main():
     out_dir = a.out or os.path.join(os.path.dirname(a.bag.rstrip("/")), "analysis")
     os.makedirs(out_dir, exist_ok=True)
 
+    params = {}
+    run_dir = os.path.dirname(os.path.abspath(a.bag))
+    if os.path.basename(run_dir).startswith("sim_freq_"):
+        with open(os.path.join(run_dir, "params.txt")) as stream:
+            params = dict(line.strip().split("=", 1) for line in stream if "=" in line)
+        for key in ("mpc_hz", "wbc_hz", "cmd_vx"):
+            if key not in params:
+                raise ValueError(f"{run_dir}: missing {key}")
+    mpc_budget = 1000 / float(params.get("mpc_hz", 100))
+    wbc_budget = 1000 / float(params.get("wbc_hz", 500))
+    if a.cmd is None:
+        a.cmd = float(params.get("cmd_vx", 0.3))
     guard_bag_size(a.bag)
     try:
         data = load(a.bag)
@@ -452,13 +462,17 @@ def main():
     else:
         vx_w = h_w = np.zeros(0)
     t0 = float(gt_t[0]) if len(gt_t) else 0.0
+    # For stepped trials compare with the active command at each sample.
+    vx_ref = a.cmd
+    if params.get("cmd_vel_profile") and len(cv_t):
+        vx_ref = cv_v[np.maximum(0, np.searchsorted(cv_t, gt_t[i0:i1], side="right") - 1), 0]
     metrics = {"cmd_vx": a.cmd,
                "window_start_s": w_lo - t0, "window_end_s": w_hi - t0,
                "unpaused_start_s": un_lo - t0, "unpaused_end_s": un_hi - t0,
                "paused_fraction": paused_fraction,
                "vx_mean": float(vx_w.mean()) if len(vx_w) else float("nan"),
                "vx_std": float(vx_w.std()) if len(vx_w) else float("nan"),
-               "vx_rmse": rmse(vx_w, a.cmd),
+               "vx_rmse": rmse(vx_w, vx_ref),
                "height_mean": float(h_w.mean()) if len(h_w) else float("nan"),
                "height_std": float(h_w.std()) if len(h_w) else float("nan"),
                # 高度无外部参考（comHeight 0.952 是质心高度，与基座高度不同口径），
@@ -543,8 +557,8 @@ def main():
         problems.append("关节话题为空")
 
     # ---- 4. 求解耗时 ----
-    mpc_stats, mpc_ms = scalar_metrics(data["/mpc_solve_time_ms"], window, MPC_BUDGET_MS)
-    wbc_stats, wbc_ms = scalar_metrics(data["/wbc_solve_time_ms"], window, WBC_BUDGET_MS)
+    mpc_stats, mpc_ms = scalar_metrics(data["/mpc_solve_time_ms"], window, mpc_budget)
+    wbc_stats, wbc_ms = scalar_metrics(data["/wbc_solve_time_ms"], window, wbc_budget)
     if mpc_stats is None:
         problems.append("无 /mpc_solve_time_ms（旧 bag 未埋点）")
 
@@ -696,7 +710,7 @@ def main():
               f"max {f2(q_excl['max_abs'],3) if q_excl else 'nan'} rad"
               f"（垃圾窗 {glitch_n} 次共 {f2(glitch_ms,1)} ms，报告口径用此行）", "",
               "[4] solve time:"]
-    for name, st, budget in (("MPC", mpc_stats, MPC_BUDGET_MS), ("WBC", wbc_stats, WBC_BUDGET_MS)):
+    for name, st, budget in (("MPC", mpc_stats, mpc_budget), ("WBC", wbc_stats, wbc_budget)):
         if st:
             lines.append(f"  {name}: mean {st['mean']:.2f} ms, p95 {st['p95']:.2f}, "
                          f"p99 {st['p99']:.2f}, max {st['max']:.2f} | budget {budget:.0f} ms, "
@@ -760,8 +774,8 @@ def main():
 
     # fig4 求解耗时
     fig, ax = plt.subplots(1, 2, figsize=(8, 3.5))
-    for aa, x, budget, name in ((ax[0], mpc_ms, MPC_BUDGET_MS, "MPC"),
-                                (ax[1], wbc_ms, WBC_BUDGET_MS, "WBC")):
+    for aa, x, budget, name in ((ax[0], mpc_ms, mpc_budget, "MPC"),
+                                (ax[1], wbc_ms, wbc_budget, "WBC")):
         if len(x):
             aa.hist(x, bins=60)
             aa.axvline(budget, color="r", ls="--", label=f"budget {budget:.0f} ms")
