@@ -257,7 +257,8 @@ def make_p07(run_name="sim_freq_W1_C_01"):
             (t_maxdev, "最大姿态偏离")]
     if t_rec_abs - t_maxdev > 0.25:
         keys.append((t_maxdev + 0.5 * (t_rec_abs - t_maxdev), "恢复中"))
-    keys += [(t_rec_abs, "恢复判据满足"), (t_push + 2.5, "稳定")]
+    keys += [(t_rec_abs, "恢复判据满足"), (t_push + 0.8, "恢复后"),
+             (t_push + 2.5, "稳定")]
     keys.sort()
     pruned = []
     for tt, tag in keys:
@@ -280,6 +281,10 @@ def make_p07(run_name="sim_freq_W1_C_01"):
     frames, labels = [], []
     letters = "abcdefghijkl"
     for i, t in enumerate(times):
+        # 逐帧平移跟随基座 xy（距离/方位/俯仰固定=尺度不变），机器人恒居画面中部
+        g = nearest(raw["/ground_truth/state"], t)
+        base_xy = np.array(g[1:3]) - (quat_to_rot(*g[4:8]) @ IMU_OFFSET)[:2]
+        cam.lookat[:] = [base_xy[0], base_xy[1], 0.60]
         frames.append(render_frame(raw, t, cam))
         rel = t - t_push
         labels.append((f"({letters[i]})",
