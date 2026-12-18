@@ -1,0 +1,25 @@
+== A vs B ==
+--- src/humanoid_control/humanoid_interface/config/mpc/task_.info	2026-12-18 17:49:21.816863133 +0800
++++ matrix_freq/task_ambB.info	2026-12-18 17:49:21.816955620 +0800
+@@ -260,7 +260,7 @@
+ ; A、B 组除 enabled 外完全一致。
+ ankleMotorConstraint
+ {
+-   enabled            0
++   enabled            1
+    enableLeft         1
+    enableRight        1
+    tauPeak            112.0    ; 单台踝电机标称峰值（SETZ70-1EB 输出端），负峰值取 -tauPeak
+
+== B vs C ==
+--- matrix_freq/task_ambB.info	2026-12-18 17:49:21.816955620 +0800
++++ matrix_freq/task_ambC.info	2026-12-18 17:49:21.817010079 +0800
+@@ -266,7 +266,7 @@
+    tauPeak            112.0    ; 单台踝电机标称峰值（SETZ70-1EB 输出端），负峰值取 -tauPeak
+    tauContinuous      20.0     ; 连续堵转参考线，不进约束
+    mirrorRule         1        ; 1 = H1 镜像（右踝）；0 = 同侧对照（仅诊断）
+-   useFeedbackInQp    0        ; 0 = B 组（只约束前馈）；1 = C 组（PD 反馈项仿射入约束）
++   useFeedbackInQp    1        ; 0 = B 组（只约束前馈）；1 = C 组（PD 反馈项仿射入约束）
+    singularityGuard   1e-10    ; J 最小奇异值下限，低于判近奇异
+    pitchMin           -0.78    ; 姿态有效域下限（URDF 限位）
+    pitchMax           0.57     ; 姿态有效域上限
