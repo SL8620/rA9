@@ -5,6 +5,7 @@
 #pragma once
 
 #include <algorithm>
+#include <std_msgs/msg/int8.hpp>
 #include <atomic>
 #include <thread>
 
@@ -96,6 +97,7 @@ class humanoidController{
   // P2：QP 求解状态与并联踝约束状态
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr wbcQpStatusPub_;
   rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr wbcAnkleStatusPub_;
+  rclcpp::Publisher<std_msgs::msg::Int8>::SharedPtr wbcAbortPub_;
   
   
   rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr jointPosVelSub_;

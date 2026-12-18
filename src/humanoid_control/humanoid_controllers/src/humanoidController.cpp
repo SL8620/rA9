@@ -109,6 +109,7 @@ bool humanoidController::init(rclcpp::Node::SharedPtr &controller_nh) {
   wbcSolveTimePub_ = controllerNh_->create_publisher<std_msgs::msg::Float64>("/wbc_solve_time_ms", 2);
   wbcQpStatusPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/wbc_qp_status", 2);
   wbcAnkleStatusPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/wbc_ankle_status", 2);
+  wbcAbortPub_ = controllerNh_->create_publisher<std_msgs::msg::Int8>("/wbc_abort", 2);
   // State estimation
   setupStateEstimate(taskFile, verbose);
 
@@ -227,6 +228,19 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
   wbcTimer_.startTimer();
   vector_t x = wbc_->update(optimizedState, optimizedInput, measuredRbdState_, plannedMode_, period.seconds());
   wbcTimer_.endTimer();
+
+  // P3：映射失效 → 终止当前试次。发布 /wbc_abort（原因码）后关停节点，
+  // 录包保留至此前数据，run_experiment.sh 侧照常收尾，试次记为失败。
+  if (wbc_->abortRequested())
+  {
+    std_msgs::msg::Int8 abortMsg;
+    abortMsg.data = static_cast<int8_t>(wbc_->abortReason());
+    wbcAbortPub_->publish(abortMsg);
+    RCLCPP_FATAL(controllerNh_->get_logger(),
+                 "[humanoid Controller] ankle mapping invalid (reason=%d), aborting trial.", wbc_->abortReason());
+    rclcpp::shutdown();
+    return;
+  }
   {
     std_msgs::msg::Float64 solveTimeMsg;
     solveTimeMsg.data = wbcTimer_.getLastIntervalInMilliseconds();
@@ -247,6 +261,14 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
     qpStatusMsg.data.push_back(static_cast<float>(qs.constraintRows));
     qpStatusMsg.data.push_back(static_cast<float>(qs.numVars));
     qpStatusMsg.data.push_back(static_cast<float>(qs.maxIneqResidual));
+    // P3 追加：[10] 控制周期号 [11] 回退原因码 [12] 回退是否经复检接受
+    //          [13] 旧解不等式残差 [14] 旧解等式残差 [15] 观测时刻（与录包时间可对齐）
+    qpStatusMsg.data.push_back(static_cast<float>(qs.cycleId));
+    qpStatusMsg.data.push_back(static_cast<float>(qs.fallbackReason));
+    qpStatusMsg.data.push_back(qs.fallbackAccepted ? 1.0f : 0.0f);
+    qpStatusMsg.data.push_back(static_cast<float>(qs.oldSolIneqResidual));
+    qpStatusMsg.data.push_back(static_cast<float>(qs.oldSolEqResidual));
+    qpStatusMsg.data.push_back(static_cast<float>(currentObservation_.time));
     wbcQpStatusPub_->publish(qpStatusMsg);
 
     const AnkleSideState* ankleSide = wbc_->ankleSideState();
@@ -262,6 +284,9 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
       ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].maxResidual));
     }
     ankleStatusMsg.data.push_back(static_cast<float>(wbc_->ankleMotorConfig().tauPeak));
+    // P3 追加：[15] 左踝预测合成利用率 [16] 右踝预测合成利用率
+    ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[0].maxUtilComp));
+    ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[1].maxUtilComp));
     wbcAnkleStatusPub_->publish(ankleStatusMsg);
   }
 

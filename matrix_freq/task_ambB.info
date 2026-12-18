@@ -266,6 +266,7 @@ ankleMotorConstraint
    tauPeak            112.0    ; 单台踝电机标称峰值（SETZ70-1EB 输出端），负峰值取 -tauPeak
    tauContinuous      20.0     ; 连续堵转参考线，不进约束
    mirrorRule         1        ; 1 = H1 镜像（右踝）；0 = 同侧对照（仅诊断）
+   useFeedbackInQp    0        ; 0 = B 组（只约束前馈）；1 = C 组（PD 反馈项仿射入约束）
    singularityGuard   1e-10    ; J 最小奇异值下限，低于判近奇异
    pitchMin           -0.78    ; 姿态有效域下限（URDF 限位）
    pitchMax           0.57     ; 姿态有效域上限

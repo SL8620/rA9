@@ -33,6 +33,7 @@ private:
   scalar_t weightSwingLeg_, weightBaseAccel_, weightContactForce_;
 
   vector_t last_qpSol;
+  int cycleId_ = 0;
 };
 
 }  // namespace humanoid

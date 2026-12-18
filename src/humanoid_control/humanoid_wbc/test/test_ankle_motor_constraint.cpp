@@ -336,3 +336,176 @@ TEST(AnkleMotorConstraint, InvalidMappingRefusesAssembly)
   EXPECT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
   EXPECT_EQ(rows, 4);
 }
+
+// ⑩ C 组：零反馈退化为 B 组
+TEST(AnkleMotorConstraint, FeedbackZeroDegeneratesToB)
+{
+  auto cfg = makeCfg(true);
+  ParallelAnkle left = ParallelAnkle::leftNominal();
+  ParallelAnkle right = ParallelAnkle::mirrorY(ParallelAnkle::leftNominal());
+  AnkleSideState side[2], sideB[2];
+  updateBoth(left, right, cfg, 0.12, 0.04, -0.12, -0.04, side);
+  updateBoth(left, right, cfg, 0.12, 0.04, -0.12, -0.04, sideB);
+  for (int s = 0; s < 2; ++s)
+  {
+    side[s].gamma.setZero();  // 零反馈：Γ=0、PD0=0
+    side[s].pd0.setZero();
+  }
+  Eigen::MatrixXd DC, DB;
+  Eigen::VectorXd fC, fB;
+  int rC = 0, rB = 0;
+  cfg.useFeedbackInQp = true;
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, DC, fC, rC));
+  cfg.useFeedbackInQp = false;
+  ASSERT_TRUE(assembleAnkleMotorRows(sideB, cfg, DB, fB, rB));
+  EXPECT_EQ(rC, rB);
+  EXPECT_LT((DC - DB).cwiseAbs().maxCoeff(), 1e-12);
+  EXPECT_LT((fC - fB).cwiseAbs().maxCoeff(), 1e-12);
+}
+
+// ⑪ C 组：约束行与 τ_comp = B(S_τ z + PD0 + Γ x_a) 一致
+TEST(AnkleMotorConstraint, FeedbackAffineForm)
+{
+  auto cfg = makeCfg(true);
+  cfg.useFeedbackInQp = true;
+  ParallelAnkle left = ParallelAnkle::leftNominal();
+  AnkleSideState side[2];
+  const double lp = 0.12, lr = -0.04;
+  updateAnkleMapping(left, lp, lr, cfg, side[0]);
+  updateAnkleMapping(ParallelAnkle::mirrorY(ParallelAnkle::leftNominal()), lp, lr, cfg, side[1]);
+  for (int s = 0; s < 2; ++s)
+  {
+    side[s].gamma = Eigen::Vector2d(3.1e-4, 1.056e-4);  // 实际量级：0.5Kp·dt²+Kd·dt，dt=2ms
+    side[s].pd0 = Eigen::Vector2d(12.0, -7.5);
+  }
+  Eigen::MatrixXd D;
+  Eigen::VectorXd f;
+  int rows = 0;
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
+  EXPECT_EQ(rows, 8);
+  // 非零列：前馈列 34/35/40/41 + 关节加速度列 10/11/16/17
+  for (int c = 0; c < 42; ++c)
+  {
+    const bool allowed = (c == 10 || c == 11 || c == 16 || c == 17 || c == 34 || c == 35 || c == 40 || c == 41);
+    EXPECT_EQ(D.col(c).cwiseAbs().maxCoeff() > 1e-12, allowed) << "列 " << c;
+  }
+  // 行语义：任取 z，D z <= f  ⟺  |τ_comp| <= tauPeak
+  for (double scale : { 0.3, 0.9, 1.0, 1.1 })
+  {
+    Eigen::VectorXd z = Eigen::VectorXd::Zero(42);
+    Eigen::Vector2d tauMdes(scale * kTauPeak, 0.0);  // 期望合成侧电机负载
+    Eigen::Vector2d tauA;
+    left.jointTorques(0.12, -0.04, tauMdes, tauA);
+    const Eigen::Vector2d xA(0.4, -0.3);
+    // 反解前馈：τ_ff = τ_a − PD0 − Γ x_a
+    const Eigen::Vector2d tauFF = tauA - side[0].pd0 - side[0].gamma.cwiseProduct(xA);
+    z(34) = tauFF(0);
+    z(35) = tauFF(1);
+    z(10) = xA(0);
+    z(11) = xA(1);
+    const double resid = maxResidual(D, f, z);
+    const bool feasibleByRows = resid <= 1e-6;
+    const bool feasibleByDef = scale <= 1.0 + 1e-12;
+    EXPECT_EQ(feasibleByRows, feasibleByDef) << "scale=" << scale;
+  }
+}
+
+// ⑫ C 组：正负反馈使界不对称收紧
+TEST(AnkleMotorConstraint, FeedbackSignTightensBounds)
+{
+  auto cfg = makeCfg(true);
+  cfg.useFeedbackInQp = true;
+  ParallelAnkle left = ParallelAnkle::leftNominal();
+  AnkleSideState side[2];
+  updateAnkleMapping(left, 0.12, -0.04, cfg, side[0]);
+  updateAnkleMapping(ParallelAnkle::mirrorY(ParallelAnkle::leftNominal()), 0.12, -0.04, cfg, side[1]);
+  for (int s = 0; s < 2; ++s)
+  {
+    side[s].gamma.setZero();
+  }
+  Eigen::MatrixXd D;
+  Eigen::VectorXd f;
+  int rows = 0;
+  // PD0 = 0：基准界
+  side[0].pd0.setZero();
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
+  Eigen::VectorXd z = Eigen::VectorXd::Zero(42);
+  Eigen::Vector2d tauA;
+  left.jointTorques(0.12, -0.04, Eigen::Vector2d(100.0, 0.0), tauA);
+  z(34) = tauA(0);
+  z(35) = tauA(1);
+  EXPECT_LE(maxResidual(D, f, z), 1e-8);  // 100 N·m 前馈在界内
+  // PD0 正向 20 N·m（合成侧）：同前馈下合成越界 → 必须不可行
+  Eigen::Vector2d pd0M(20.0, 0.0);  // 电机侧等效反馈
+  side[0].pd0 = side[0].B.inverse() * pd0M;  // 换算到关节侧
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
+  EXPECT_GE(maxResidual(D, f, z), 1e-8);
+  // 负向反馈同样收紧另一侧界
+  side[0].pd0 = side[0].B.inverse() * (-pd0M);
+  Eigen::Vector2d tauAn;
+  left.jointTorques(0.12, -0.04, Eigen::Vector2d(-100.0, 0.0), tauAn);
+  z(34) = tauAn(0);
+  z(35) = tauAn(1);
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
+  EXPECT_GE(maxResidual(D, f, z), 1e-8);
+}
+
+// ⑬ C 组：构型变化（映射更新）改变约束行；左右独立保持
+TEST(AnkleMotorConstraint, FeedbackConfigChange)
+{
+  auto cfg = makeCfg(true);
+  cfg.useFeedbackInQp = true;
+  ParallelAnkle left = ParallelAnkle::leftNominal();
+  ParallelAnkle right = ParallelAnkle::mirrorY(ParallelAnkle::leftNominal());
+  AnkleSideState s1[2], s2[2];
+  updateBoth(left, right, cfg, 0.12, 0.04, -0.12, -0.04, s1);
+  updateBoth(left, right, cfg, 0.12, 0.04, -0.12, -0.04, s2);
+  for (int s = 0; s < 2; ++s)
+  {
+    s1[s].gamma = Eigen::Vector2d(1e-4, 1e-4);
+    s2[s].gamma = Eigen::Vector2d(1e-4, 1e-4);
+    s1[s].pd0 = Eigen::Vector2d(5.0, 0.0);
+    s2[s].pd0 = Eigen::Vector2d(5.0, 0.0);
+  }
+  Eigen::MatrixXd D1, D2;
+  Eigen::VectorXd f1, f2;
+  int r1 = 0, r2 = 0;
+  ASSERT_TRUE(assembleAnkleMotorRows(s1, cfg, D1, f1, r1));
+  // 只改右踝姿态
+  updateAnkleMapping(right, 0.23, 0.17, cfg, s2[1]);
+  s2[1].gamma = Eigen::Vector2d(1e-4, 1e-4);
+  s2[1].pd0 = Eigen::Vector2d(5.0, 0.0);
+  ASSERT_TRUE(assembleAnkleMotorRows(s2, cfg, D2, f2, r2));
+  EXPECT_LT((D1.topRows(4) - D2.topRows(4)).cwiseAbs().maxCoeff(), 1e-12);       // 左行不变
+  EXPECT_GT((D1.bottomRows(4) - D2.bottomRows(4)).cwiseAbs().maxCoeff(), 1e-6);  // 右行改变
+  // 关闭反馈 → 回到 B 组行（无加速度列）
+  cfg.useFeedbackInQp = false;
+  Eigen::MatrixXd DB;
+  Eigen::VectorXd fB;
+  ASSERT_TRUE(assembleAnkleMotorRows(s2, cfg, DB, fB, r2));
+  EXPECT_LT(DB.block(0, 10, 8, 2).cwiseAbs().maxCoeff(), 1e-12);
+}
+
+// ⑭ 旧解复检语义：同一旧解在新姿态/新约束集合下可行与否可判（WeightedWbc 回退分支所用判据）
+TEST(AnkleMotorConstraint, OldSolutionRecheckSemantics)
+{
+  auto cfg = makeCfg(true);
+  ParallelAnkle left = ParallelAnkle::leftNominal();
+  AnkleSideState side[2];
+  updateAnkleMapping(left, -0.30, 0.30, cfg, side[0]);  // 该姿态 (120,80) 超限
+  updateAnkleMapping(ParallelAnkle::mirrorY(ParallelAnkle::leftNominal()), -0.30, 0.30, cfg, side[1]);
+  Eigen::MatrixXd D;
+  Eigen::VectorXd f;
+  int rows = 0;
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
+  Eigen::VectorXd oldSol = Eigen::VectorXd::Zero(42);
+  oldSol(34) = 120.0;  // 左踝前馈 120/80 N·m
+  oldSol(35) = 80.0;
+  const double resid = maxResidual(D, f, oldSol);
+  EXPECT_GE(resid, 1e-8);  // 复检判据：残差 > 1e-6 → 拒绝
+  EXPECT_FALSE(resid <= 1e-6);
+  // 同一旧解在宽松姿态下可行：(0.30,0.30) 处 (120,80) → (101.54, 4.82) N·m，在界内
+  updateAnkleMapping(left, 0.30, 0.30, cfg, side[0]);
+  ASSERT_TRUE(assembleAnkleMotorRows(side, cfg, D, f, rows));
+  EXPECT_LE(maxResidual(D, f, oldSol), 1e-6);  // 复检通过 → 接受
+}

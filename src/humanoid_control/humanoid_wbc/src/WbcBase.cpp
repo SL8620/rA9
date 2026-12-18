@@ -53,7 +53,7 @@ WbcBase::WbcBase(const PinocchioInterface& pinocchioInterface, CentroidalModelIn
 }
 
 vector_t WbcBase::update(const vector_t& stateDesired, const vector_t& inputDesired, const vector_t& rbdStateMeasured,
-                         size_t mode, scalar_t /*period*/)
+                         size_t mode, scalar_t period)
 {
   contactFlag_ = modeNumber2StanceLeg(mode);
   numContacts_ = 0;
@@ -67,7 +67,7 @@ vector_t WbcBase::update(const vector_t& stateDesired, const vector_t& inputDesi
 
   updateMeasured(rbdStateMeasured);
   updateDesired(stateDesired, inputDesired);
-  updateAnkleMappingState();  // P2：逐周期按实测踝姿态更新并联踝映射
+  updateAnkleMappingState(stateDesired, inputDesired, period);
 
   return {};
 }
@@ -171,29 +171,60 @@ Task WbcBase::formulateTorqueLimitsTask()
   return { matrix_t(), vector_t(), d, f };
 }
 
-void WbcBase::updateAnkleMappingState()
+void WbcBase::updateAnkleMappingState(const vector_t& stateDesired, const vector_t& inputDesired,
+                                     scalar_t period)
 {
+  if (period > 0.0)
+  {
+    period_ = period;
+  }
   // 实测踝等效角（控制模型轴序：俯仰、滚转），qMeasured_ = [基座(6), 关节(12)]
   const int dofPerLeg = ankleCfg_.dofPerLeg;
   const vector_t joints = qMeasured_.tail(info_.actuatedDofNum);
+  const vector_t jointsVel = vMeasured_.tail(info_.actuatedDofNum);
   ankleMappingValid_ = true;
-  for (int s = 0; s < 2; ++s)
+  if (!ankleCfg_.enabled)
   {
-    if (!ankleCfg_.enabled || !ankleCfg_.enableSide[s])
+    for (int s = 0; s < 2; ++s)
     {
       ankleSide_[s].hasMapping = false;
       ankleSide_[s].validity = AnkleValidity::DISABLED;
-      continue;
     }
+    ankleMappingValid_ = true;  // 未启用不构成失效
+    return;
+  }
+
+  // P3 C 组：PD 反馈项的仿射分解
+  //   posDes = q_ref + 0.5·x_a·dt² + bias, velDes = v_ref + x_a·dt（humanoidController）
+  //   PD = Kp⊙(posDes-q) + Kd⊙(velDes-q̇) = PD0 + Γ·x_a
+  //   PD0 = Kp⊙(q_ref+bias-q) + Kd⊙(v_ref-q̇)（求解前已知），Γ = diag(0.5Kp·dt² + Kd·dt)
+  const vector_t qRefBase = centroidal_model::getJointAngles(stateDesired, info_);
+  const vector_t vRef = centroidal_model::getJointVelocities(inputDesired, info_);
+  if (qRefBase.size() != jointPosBias_.size())
+  {
+    throw std::runtime_error("[WbcBase] getJointAngles 尺寸与 jointPosBias_ 不符");
+  }
+  const vector_t qRef = qRefBase + jointPosBias_;
+
+  for (int s = 0; s < 2; ++s)
+  {
     const double pitch = joints[s * dofPerLeg + 4];
     const double roll = joints[s * dofPerLeg + 5];
-    ankle_mapping::ParallelAnkle& model = (s == 0) ? ankleLeft_ : ankleRight_;
+    const ankle_mapping::ParallelAnkle& model = (s == 0) ? ankleLeft_ : ankleRight_;
     updateAnkleMapping(model, pitch, roll, ankleCfg_, ankleSide_[s]);
     ankleMappingValid_ = ankleMappingValid_ && ankleSide_[s].hasMapping;
-  }
-  if (!ankleCfg_.enabled)
-  {
-    ankleMappingValid_ = true;  // 未启用不构成失效
+    for (int k = 0; k < 2; ++k)
+    {
+      const int i = s * dofPerLeg + 4 + k;
+      ankleSide_[s].gamma(k) = 0.5 * kpGains_(i) * period_ * period_ + kdGains_(i) * period_;
+      ankleSide_[s].pd0(k) = kpGains_(i) * (qRef(i) - joints(i)) + kdGains_(i) * (vRef(i) - jointsVel(i));
+    }
+    if (!ankleSide_[s].hasMapping && ankleCfg_.enableSide[s])
+    {
+      // 映射失效：终止当前试次（原因码 = validity），禁静默继续
+      abortRequested_ = true;
+      abortReason_ = static_cast<int>(ankleSide_[s].validity);
+    }
   }
 }
 
@@ -419,6 +450,7 @@ void WbcBase::loadTasksSetting(const std::string& taskFile, bool verbose)
     ankleCfg_.tauPeak = pt.get<double>(ap + "tauPeak", ankleCfg_.tauPeak);
     ankleCfg_.tauContinuous = pt.get<double>(ap + "tauContinuous", ankleCfg_.tauContinuous);
     ankleCfg_.mirrorRule = pt.get<int>(ap + "mirrorRule", ankleCfg_.mirrorRule);
+    ankleCfg_.useFeedbackInQp = pt.get<bool>(ap + "useFeedbackInQp", ankleCfg_.useFeedbackInQp);
     ankleCfg_.singularityGuard = pt.get<double>(ap + "singularityGuard", ankleCfg_.singularityGuard);
     ankleCfg_.pitchMin = pt.get<double>(ap + "pitchMin", ankleCfg_.pitchMin);
     ankleCfg_.pitchMax = pt.get<double>(ap + "pitchMax", ankleCfg_.pitchMax);
@@ -427,6 +459,21 @@ void WbcBase::loadTasksSetting(const std::string& taskFile, bool verbose)
     ankleCfg_.torqueCol0 = static_cast<int>(info_.generalizedCoordinatesNum + 3 * info_.numThreeDofContacts);
     ankleCfg_.dofPerLeg = static_cast<int>(info_.actuatedDofNum / 2);
   }
+  // P3：PD 增益与零位偏置（与 humanoidController 同源同键，保证预测反馈一致）
+  // loadEigenMatrix 按已给尺寸就地填充，必须先定维 12；读失败或尺寸不符即报错退出，禁止静默降级。
+  kpGains_ = vector_t(info_.actuatedDofNum);
+  kdGains_ = vector_t(info_.actuatedDofNum);
+  jointPosBias_ = vector_t(info_.actuatedDofNum);
+  loadData::loadEigenMatrix(taskFile, "KpGains", kpGains_);
+  loadData::loadEigenMatrix(taskFile, "KdGains", kdGains_);
+  loadData::loadEigenMatrix(taskFile, "joint_pos_bias", jointPosBias_);
+  if (kpGains_.size() != static_cast<int>(info_.actuatedDofNum) ||
+      kdGains_.size() != static_cast<int>(info_.actuatedDofNum) ||
+      jointPosBias_.size() != static_cast<int>(info_.actuatedDofNum))
+  {
+    throw std::runtime_error("[WbcBase] KpGains/KdGains/joint_pos_bias 尺寸与 actuatedDofNum 不符");
+  }
+
   // 右踝模型按镜像规则装配：1 = H1 镜像（工单指定），0 = 同侧对照（仅诊断用）
   ankleLeft_ = ankle_mapping::ParallelAnkle::leftNominal();
   ankleRight_ = (ankleCfg_.mirrorRule == 1) ? ankle_mapping::ParallelAnkle::mirrorY(ankleLeft_)
@@ -434,6 +481,7 @@ void WbcBase::loadTasksSetting(const std::string& taskFile, bool verbose)
   if (verbose)
   {
     std::cerr << "\n #### Ankle Motor Constraint: enabled=" << ankleCfg_.enabled
+              << " useFeedbackInQp=" << ankleCfg_.useFeedbackInQp
               << " enableLeft=" << ankleCfg_.enableSide[0] << " enableRight=" << ankleCfg_.enableSide[1]
               << " tauPeak=" << ankleCfg_.tauPeak << " mirrorRule=" << ankleCfg_.mirrorRule
               << " singularityGuard=" << ankleCfg_.singularityGuard

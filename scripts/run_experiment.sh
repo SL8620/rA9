@@ -72,7 +72,7 @@ ros2 bag record -o "$OUT/bag" \
   /humanoid/desiredFeetTrajectory/LHEEL /humanoid/desiredFeetTrajectory/RHEEL \
   /ground_truth/state /jointsPosVel /imu /pauseFlag /simContactFlag /cmd_contactFlag \
   /targetTorque /targetPos /targetVel /targetKp /targetKd /realTorque /controlInput /foot_vel_estimate /contactForce \
-  /mpc_solve_time_ms /wbc_solve_time_ms /wbc_qp_status /wbc_ankle_status /cmd_vel /hwswitch /pauseCmd /sim_time /sim_push_fired \
+  /mpc_solve_time_ms /wbc_solve_time_ms /wbc_qp_status /wbc_ankle_status /wbc_abort /torque_chain /cmd_vel /hwswitch /pauseCmd /sim_time /sim_push_fired \
   > "$OUT/bag_record.log" 2>&1 &
 BAG_PID=$!
 

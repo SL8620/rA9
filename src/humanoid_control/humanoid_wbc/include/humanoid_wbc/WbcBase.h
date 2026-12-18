@@ -106,10 +106,26 @@ public:
     int constraintRows = 0;
     int numVars = 0;
     double maxIneqResidual = 0.0;  // 不等式行最大残差 max(0, D z - f)
+    // P3：回退复检与试次终止
+    int fallbackReason = 0;        // 0=正常 1=回退旧解(已复检) 2=旧解不可行→零 3=无旧解→零 4=映射失效→终止
+    bool fallbackAccepted = false; // 旧解经当前约束集复检通过
+    double oldSolIneqResidual = 0.0;
+    double oldSolEqResidual = 0.0;
+    int cycleId = 0;               // 控制周期编号（等效关联标识）
   };
   const QpStatus& qpStatus() const
   {
     return qpStatus_;
+  }
+
+  // P3：映射失效 → 终止当前试次（控制器侧发布 /wbc_abort 并关停）
+  bool abortRequested() const
+  {
+    return abortRequested_;
+  }
+  int abortReason() const
+  {
+    return abortReason_;
   }
 
 protected:
@@ -124,7 +140,8 @@ protected:
   Task formulateFloatingBaseEomTask();
   Task formulateTorqueLimitsTask();
   Task formulateAnkleMotorLimitsTask();  // P2：构型相关并联踝电机力矩硬约束（8 行）
-  void updateAnkleMappingState();        // 每周期按实测踝姿态更新映射与有效性
+  void updateAnkleMappingState(const vector_t& stateDesired, const vector_t& inputDesired,
+                               scalar_t period);  // 每周期更新映射/有效性/PD 反馈项（C 组）
   Task formulateNoContactMotionTask();
   Task formulateFrictionConeTask();
   Task formulateBaseAngularMotionTask();
@@ -173,6 +190,10 @@ protected:
   AnkleSideState ankleSide_[2];
   bool ankleMappingValid_ = false;
   QpStatus qpStatus_;
+  bool abortRequested_ = false;
+  int abortReason_ = 0;
+  vector_t kpGains_, kdGains_, jointPosBias_;  // PD 增益与零位偏置（与控制器同源 task_.info）
+  scalar_t period_ = 0.002;                    // 本周期控制周期（posDes/velDes 积分同用）
 };
 
 }  // namespace humanoid

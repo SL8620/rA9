@@ -1,0 +1,37 @@
+Running main() from /opt/ros/jazzy/src/gtest_vendor/src/gtest_main.cc
+[==========] Running 14 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 14 tests from AnkleMotorConstraint
+[ RUN      ] AnkleMotorConstraint.RowsDimensionsAndNonzeroColumns
+[       OK ] AnkleMotorConstraint.RowsDimensionsAndNonzeroColumns (0 ms)
+[ RUN      ] AnkleMotorConstraint.LeftRightIndependence
+[       OK ] AnkleMotorConstraint.LeftRightIndependence (0 ms)
+[ RUN      ] AnkleMotorConstraint.LoadCasesZeroPeakBoundary
+[       OK ] AnkleMotorConstraint.LoadCasesZeroPeakBoundary (0 ms)
+[ RUN      ] AnkleMotorConstraint.P1StaticCases
+[       OK ] AnkleMotorConstraint.P1StaticCases (0 ms)
+[ RUN      ] AnkleMotorConstraint.QpUnconstrainedSatisfiedConsistency
+[       OK ] AnkleMotorConstraint.QpUnconstrainedSatisfiedConsistency (0 ms)
+[ RUN      ] AnkleMotorConstraint.QpViolationReoptimizes
+[       OK ] AnkleMotorConstraint.QpViolationReoptimizes (0 ms)
+[ RUN      ] AnkleMotorConstraint.DisabledKeepsOriginal
+[       OK ] AnkleMotorConstraint.DisabledKeepsOriginal (0 ms)
+[ RUN      ] AnkleMotorConstraint.MirrorRuleRows
+[       OK ] AnkleMotorConstraint.MirrorRuleRows (0 ms)
+[ RUN      ] AnkleMotorConstraint.InvalidMappingRefusesAssembly
+[       OK ] AnkleMotorConstraint.InvalidMappingRefusesAssembly (0 ms)
+[ RUN      ] AnkleMotorConstraint.FeedbackZeroDegeneratesToB
+[       OK ] AnkleMotorConstraint.FeedbackZeroDegeneratesToB (0 ms)
+[ RUN      ] AnkleMotorConstraint.FeedbackAffineForm
+[       OK ] AnkleMotorConstraint.FeedbackAffineForm (0 ms)
+[ RUN      ] AnkleMotorConstraint.FeedbackSignTightensBounds
+[       OK ] AnkleMotorConstraint.FeedbackSignTightensBounds (0 ms)
+[ RUN      ] AnkleMotorConstraint.FeedbackConfigChange
+[       OK ] AnkleMotorConstraint.FeedbackConfigChange (0 ms)
+[ RUN      ] AnkleMotorConstraint.OldSolutionRecheckSemantics
+[       OK ] AnkleMotorConstraint.OldSolutionRecheckSemantics (0 ms)
+[----------] 14 tests from AnkleMotorConstraint (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 14 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 14 tests.

@@ -42,6 +42,17 @@ class HumanoidSim(MuJoCoBase):
     self.targetTorque = np.zeros(12)
     self.targetKp = np.zeros(12)
     self.targetKd = np.zeros(12)
+    # P3 力矩链快照（与 data.ctrl 同步），发布侧禁止重读回调缓存
+    self.chainFf = np.zeros(12)
+    self.chainKp = np.zeros(12)
+    self.chainKd = np.zeros(12)
+    self.chainQref = np.zeros(12)
+    self.chainVref = np.zeros(12)
+    self.chainQ = np.zeros(12)
+    self.chainQd = np.zeros(12)
+    self.chainCtrl = np.zeros(12)
+    import threading
+    self.cacheLock = threading.Lock()  # P3：缓存一致性锁（回调写/步进读）
 
     self.pubJoints = self.node.create_publisher(Float32MultiArray, '/jointsPosVel', 2)
     self.pubOdom = self.node.create_publisher(Odometry, '/ground_truth/state', 2)
@@ -60,6 +71,8 @@ class HumanoidSim(MuJoCoBase):
     self.pubContactFlag = self.node.create_publisher(Int8MultiArray, '/simContactFlag', 2)
     # 仿真时间戳（秒），500Hz 仿真节拍随 500Hz 发布块一起发：RTF 跨度法测量用
     self.pubSimTime = self.node.create_publisher(Float64, '/sim_time', 2)
+    # P3 力矩链同步记录：每物理发布帧一条，含物理步号与力矩链各成分（详见发布处注释）
+    self.pubTorqueChain = self.node.create_publisher(Float32MultiArray, '/torque_chain', 2)
     # 扰动注入 /sim_push：Float64MultiArray [fx,fy,fz, mx,my,mz, duration_ms]
     # （N, N·m, ms）。以 wrench 形式施加在 base_link（躯干）上；作用点高于质心
     # 由调用方以力矩补偿表达（M = r×F，r=作用点相对躯干 CoM 的偏移，如侧向推
@@ -171,19 +184,24 @@ class HumanoidSim(MuJoCoBase):
     self.push_left_s = 0.0                # 等触发时刻再施力
 
   def targetTorqueCallback(self, data):
-    self.targetTorque = np.array(list(data.data))
+    with self.cacheLock:
+        self.targetTorque = np.array(list(data.data))
 
   def targetPosCallback(self, data):
-    self.targetPos = np.array(list(data.data))
+    with self.cacheLock:
+        self.targetPos = np.array(list(data.data))
 
   def targetVelCallback(self, data):
-    self.targetVel = np.array(list(data.data)) 
+    with self.cacheLock:
+        self.targetVel = np.array(list(data.data)) 
 
   def targetKpCallback(self, data):
-    self.targetKp = np.array(list(data.data))
+    with self.cacheLock:
+        self.targetKp = np.array(list(data.data))
 
   def targetKdCallback(self, data):
-    self.targetKd = np.array(list(data.data))
+    with self.cacheLock:
+        self.targetKd = np.array(list(data.data))
 
   def reset(self):
     # Set camera configuration
@@ -239,8 +257,22 @@ class HumanoidSim(MuJoCoBase):
           self.pubSimState.publish(simState)
         now = time.perf_counter()
         if now >= next_step_wall:
-          # MIT control
-          self.data.ctrl[:] = self.targetTorque + self.targetKp * (self.targetPos - self.data.qpos[-12:]) + self.targetKd * (self.targetVel - self.data.qvel[-12:])
+          # MIT control（P3：锁内整体快照后计算，保证 ctrl 与 /torque_chain 同源同刻）
+          # ROS 回调线程逐话题更新 target* 缓存；若 ctrl 与记录分次取值，会出现
+          # ff/pd 分解竞态（实测 121 N·m 级假 PD、13.5% 帧不自洽）。
+          with self.cacheLock:
+            ff_loc = np.array(self.targetTorque, dtype=float, copy=True)
+            kp_loc = np.array(self.targetKp, dtype=float, copy=True)
+            kd_loc = np.array(self.targetKd, dtype=float, copy=True)
+            qref_loc = np.array(self.targetPos, dtype=float, copy=True)
+            vref_loc = np.array(self.targetVel, dtype=float, copy=True)
+            q_loc = np.array(self.data.qpos[-12:], dtype=float, copy=True)
+            qd_loc = np.array(self.data.qvel[-12:], dtype=float, copy=True)
+          self.data.ctrl[:] = ff_loc + kp_loc * (qref_loc - q_loc) + kd_loc * (vref_loc - qd_loc)
+          self.chainFf, self.chainKp, self.chainKd = ff_loc, kp_loc, kd_loc
+          self.chainQref, self.chainVref = qref_loc, vref_loc
+          self.chainQ, self.chainQd = q_loc, qd_loc
+          self.chainCtrl = np.array(self.data.ctrl[:], dtype=float, copy=True)
           # 扰动注入（按仿真时间计，到期清零；trigger_sim_time 幂等触发）
           if self.push_left_s <= 0.0 and self.push_dur_s > 0.0 and \
              (self.push_trigger < 0.0 or self.data.time >= self.push_trigger):
@@ -346,6 +378,31 @@ class HumanoidSim(MuJoCoBase):
           controlInput = Float32MultiArray()
           controlInput.data = array.array('f', self.data.ctrl[:].tolist())
           self.pubControlInput.publish(controlInput)
+
+          # /torque_chain（P3）：同帧原子记录力矩链各成分，消除跨话题对齐误差。
+          # 布局（98 float32）：[0] 物理步号 = data.time/步长，[1] sim_time，
+          #   [2:14]   前馈 τ_ff（最近收到的 /targetTorque，WBC 周期保持）
+          #   [14:26]  PD 修正量 = data.ctrl − τ_ff（本物理步实际值）
+          #   [26:38]  合成输入 data.ctrl
+          #   [38:50]  执行器出力 qfrc_actuator[-12:]（含钳制）
+          #   [50:62]  实测关节角 qpos[-12:]，[62:74] 实测关节速度 qvel[-12:]
+          #   [74:86]  关节参考 targetPos（含 0.5·x_a·dt² 与零位偏置）
+          #   [86:98]  速度参考 targetVel（含 x_a·dt）
+          # 用快照（与 ctrl 同刻）分解；qfrc_actuator 取当前步实际出力
+          ctrl_now = self.chainCtrl.tolist()
+          ff_now = self.chainFf.tolist()
+          chain = [float(self.data.time / self.model.opt.timestep), float(self.data.time)]
+          chain += ff_now
+          chain += [c - f for c, f in zip(ctrl_now, ff_now)]
+          chain += ctrl_now
+          chain += self.data.qfrc_actuator[-12:].tolist()
+          chain += self.chainQ.tolist()
+          chain += self.chainQd.tolist()
+          chain += self.chainQref.tolist()
+          chain += self.chainVref.tolist()
+          torqueChain = Float32MultiArray()
+          torqueChain.data = array.array('f', chain)
+          self.pubTorqueChain.publish(torqueChain)
 
           publish_time = self.data.time
 
