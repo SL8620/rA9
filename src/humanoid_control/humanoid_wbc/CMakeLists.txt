@@ -8,11 +8,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(dependencies
         humanoid_interface
         qpoases_catkin
+        ankle_mapping
 )
 
 find_package(ament_cmake REQUIRED)
 find_package(humanoid_interface REQUIRED)
 find_package(qpoases_catkin REQUIRED)
+find_package(ankle_mapping REQUIRED)
 
 
 ###########
@@ -34,6 +36,7 @@ set(FLAGS
 # Legged robot interface library
 add_library(${PROJECT_NAME}
         src/HoQp.cpp
+        src/AnkleMotorConstraint.cpp
         src/WbcBase.cpp
         src/HierarchicalWbc.cpp
         src/WeightedWbc.cpp
@@ -113,6 +116,18 @@ if (BUILD_TESTING)
     ament_target_dependencies(${PROJECT_NAME}_test ${dependencies})
     target_link_libraries(${PROJECT_NAME}_test ${PROJECT_NAME})
     target_compile_options(${PROJECT_NAME}_test PRIVATE ${FLAGS})
+
+    # P2 并联踝电机力矩约束单元测试
+    ament_add_gtest(${PROJECT_NAME}_ankle_motor_test
+        test/test_ankle_motor_constraint.cpp
+    )
+    target_include_directories(${PROJECT_NAME}_ankle_motor_test PRIVATE
+        ${PROJECT_NAME}
+        gtest_main
+    )
+    ament_target_dependencies(${PROJECT_NAME}_ankle_motor_test ${dependencies})
+    target_link_libraries(${PROJECT_NAME}_ankle_motor_test ${PROJECT_NAME})
+    target_compile_options(${PROJECT_NAME}_ankle_motor_test PRIVATE ${FLAGS})
 endif ()
 
 ament_package()

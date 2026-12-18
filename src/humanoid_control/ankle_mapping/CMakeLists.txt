@@ -27,4 +27,8 @@ install(TARGETS ankle_mapping test_ankle_mapping
   RUNTIME DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY include/ DESTINATION include)
 
+ament_export_include_directories(include)
+ament_export_libraries(ankle_mapping)
+ament_export_dependencies(Eigen3)
+
 ament_package()

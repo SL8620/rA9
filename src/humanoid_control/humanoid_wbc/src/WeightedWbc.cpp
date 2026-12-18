@@ -23,6 +23,19 @@ vector_t WeightedWbc::update(const vector_t& stateDesired, const vector_t& input
 {
   WbcBase::update(stateDesired, inputDesired, rbdStateMeasured, mode, period);
 
+  // P2：映射失效（不可达/近奇异/越限/非有限值）时显式失败 —— 不静默放松约束、不沿用失效映射。
+  // 处置：清空旧解并返回零向量（安全兜底），状态写入 qpStatus_ 由控制器发布记录。
+  qpStatus_ = QpStatus();
+  qpStatus_.ankleRowsActive = ankleConstraintEnabled();
+  qpStatus_.numVars = static_cast<int>(getNumDecisionVars());
+  if (ankleConstraintEnabled() && !ankleMappingValid())
+  {
+    qpStatus_.ankleMappingInvalid = true;
+    qpStatus_.fallbackZero = true;
+    last_qpSol = vector_t();
+    return vector_t::Zero(getNumDecisionVars());
+  }
+
   // Constraints
   Task constraints = formulateConstraints();
   size_t numConstraints = constraints.b_.size() + constraints.f_.size();
@@ -55,13 +68,18 @@ vector_t WeightedWbc::update(const vector_t& stateDesired, const vector_t& input
   qpProblem.setOptions(options);
   int nWsr = 20;
 
-  qpProblem.init(H.data(), g.data(), A.data(), nullptr, nullptr, lbA.data(), ubA.data(), nWsr);
+  // P2：记录 QP 返回码与工作集重算次数（nWsr 为 in/out，qpOASES 会回写实际用量）
+  const int retCode = qpProblem.init(H.data(), g.data(), A.data(), nullptr, nullptr, lbA.data(), ubA.data(), nWsr);
+  qpStatus_.returnCode = retCode;
+  qpStatus_.nwsrUsed = nWsr;
+  qpStatus_.constraintRows = static_cast<int>(numConstraints);
   vector_t qpSol(getNumDecisionVars());
   qpSol.setZero();
 
   // 必须先判断求解是否成功，再读取解；失败时 qpSol 内容未定义，不能直接下发
   // 注意 qpOASES::SUCCESSFUL_RETURN == 0，不能把 getPrimalSolution 的返回值直接当 bool 用
   bool solved = qpProblem.isSolved() && (qpProblem.getPrimalSolution(qpSol.data()) == qpOASES::SUCCESSFUL_RETURN);
+  qpStatus_.solved = solved && qpSol.allFinite();
 
   if (!solved || !qpSol.allFinite())
   {
@@ -71,11 +89,41 @@ vector_t WeightedWbc::update(const vector_t& stateDesired, const vector_t& input
     if (last_qpSol.size() > 0)
     {
       qpSol = last_qpSol;  // 退化到上一次的有效解
+      qpStatus_.fallbackOld = true;
     }
     else
     {
       qpSol.setZero();  // 首次求解即失败：返回零力矩（安全兜底），由控制器侧检测并报警
+      qpStatus_.fallbackZero = true;
     }
+  }
+
+  // P2：不等式残差 + 并联踝电机侧利用率/残差（按当前解换算，仅记录）
+  if (constraints.f_.size() > 0 && qpSol.allFinite())
+  {
+    const vector_t ineq = constraints.d_ * qpSol - constraints.f_;
+    qpStatus_.maxIneqResidual = std::max(0.0, static_cast<double>(ineq.maxCoeff()));
+  }
+  const int torqueCol0 = ankleCfg_.torqueCol0;
+  for (int s = 0; s < 2; ++s)
+  {
+    AnkleSideState& side = ankleSide_[s];
+    side.maxUtil = 0.0;
+    side.maxResidual = 0.0;
+    if (!side.hasMapping)
+    {
+      continue;
+    }
+    const int colPitch = torqueCol0 + s * ankleCfg_.dofPerLeg + 4;
+    const int colRoll = torqueCol0 + s * ankleCfg_.dofPerLeg + 5;
+    const Eigen::Vector2d tauA(qpSol(colPitch), qpSol(colRoll));
+    const Eigen::Vector2d tauM = side.B * tauA;
+    side.maxUtil = std::max(std::abs(tauM(0)), std::abs(tauM(1))) / ankleCfg_.tauPeak;
+    Eigen::MatrixXd d;
+    Eigen::VectorXd f;
+    assembleAnkleRows(side.B, colPitch, colRoll, static_cast<int>(getNumDecisionVars()),
+                      ankleCfg_.tauPeak, -ankleCfg_.tauPeak, d, f);
+    side.maxResidual = std::max(0.0, static_cast<double>((d * qpSol - f).maxCoeff()));
   }
 
   last_qpSol = qpSol;
@@ -84,7 +132,9 @@ vector_t WeightedWbc::update(const vector_t& stateDesired, const vector_t& input
 
 Task WeightedWbc::formulateConstraints()
 {
-  return formulateFloatingBaseEomTask() + formulateTorqueLimitsTask() + formulateFrictionConeTask();
+  // P2：追加构型相关并联踝电机力矩硬约束（每侧 4 行，双侧 8 行；关闭时不产生行）
+  return formulateFloatingBaseEomTask() + formulateTorqueLimitsTask() + formulateAnkleMotorLimitsTask() +
+         formulateFrictionConeTask();
 }
 
 Task WeightedWbc::formulateWeightedTasks(const vector_t& stateDesired, const vector_t& inputDesired, scalar_t period)

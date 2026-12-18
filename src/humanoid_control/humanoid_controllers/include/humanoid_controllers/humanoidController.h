@@ -93,6 +93,9 @@ class humanoidController{
   // 求解耗时埋点：逐次发布单次求解耗时 [ms]，供实验 rosbag 记录实时性分布
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr mpcSolveTimePub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr wbcSolveTimePub_;
+  // P2：QP 求解状态与并联踝约束状态
+  rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr wbcQpStatusPub_;
+  rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr wbcAnkleStatusPub_;
   
   
   rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr jointPosVelSub_;

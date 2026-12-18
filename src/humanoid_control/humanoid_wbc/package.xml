@@ -12,6 +12,7 @@
     <build_depend>cmake_clang_tools</build_depend>
     <!--depend>roscpp</depend -->
     <depend>humanoid_interface</depend>
+    <depend>ankle_mapping</depend>
     <depend>qpoases_catkin</depend>
     <depend>pinocchio</depend>
 

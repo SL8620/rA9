@@ -1,0 +1,11 @@
+--- rA9/src/humanoid_control/humanoid_interface/config/mpc/task_.info	2026-12-18 17:16:34.576254482 +0800
++++ rA9/matrix_freq/task_ambB.info	2026-12-18 17:16:34.576367863 +0800
+@@ -260,7 +260,7 @@
+ ; A、B 组除 enabled 外完全一致。
+ ankleMotorConstraint
+ {
+-   enabled            0
++   enabled            1
+    enableLeft         1
+    enableRight        1
+    tauPeak            112.0    ; 单台踝电机标称峰值（SETZ70-1EB 输出端），负峰值取 -tauPeak

@@ -107,6 +107,8 @@ bool humanoidController::init(rclcpp::Node::SharedPtr &controller_nh) {
   vs_xianyanPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/vs_xianyan", 2);
   mpcSolveTimePub_ = controllerNh_->create_publisher<std_msgs::msg::Float64>("/mpc_solve_time_ms", 2);
   wbcSolveTimePub_ = controllerNh_->create_publisher<std_msgs::msg::Float64>("/wbc_solve_time_ms", 2);
+  wbcQpStatusPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/wbc_qp_status", 2);
+  wbcAnkleStatusPub_ = controllerNh_->create_publisher<std_msgs::msg::Float32MultiArray>("/wbc_ankle_status", 2);
   // State estimation
   setupStateEstimate(taskFile, verbose);
 
@@ -229,6 +231,38 @@ void humanoidController::update(const rclcpp::Time& time, const rclcpp::Duration
     std_msgs::msg::Float64 solveTimeMsg;
     solveTimeMsg.data = wbcTimer_.getLastIntervalInMilliseconds();
     wbcSolveTimePub_->publish(solveTimeMsg);
+  }
+
+  // P2：QP 求解状态（返回码/工作集重算/回退）与并联踝约束状态（映射有效性/利用率/残差）
+  {
+    const WbcBase::QpStatus& qs = wbc_->qpStatus();
+    std_msgs::msg::Float32MultiArray qpStatusMsg;
+    qpStatusMsg.data.push_back(static_cast<float>(qs.returnCode));
+    qpStatusMsg.data.push_back(static_cast<float>(qs.nwsrUsed));
+    qpStatusMsg.data.push_back(qs.solved ? 1.0f : 0.0f);
+    qpStatusMsg.data.push_back(qs.fallbackOld ? 1.0f : 0.0f);
+    qpStatusMsg.data.push_back(qs.fallbackZero ? 1.0f : 0.0f);
+    qpStatusMsg.data.push_back(qs.ankleRowsActive ? 1.0f : 0.0f);
+    qpStatusMsg.data.push_back(qs.ankleMappingInvalid ? 1.0f : 0.0f);
+    qpStatusMsg.data.push_back(static_cast<float>(qs.constraintRows));
+    qpStatusMsg.data.push_back(static_cast<float>(qs.numVars));
+    qpStatusMsg.data.push_back(static_cast<float>(qs.maxIneqResidual));
+    wbcQpStatusPub_->publish(qpStatusMsg);
+
+    const AnkleSideState* ankleSide = wbc_->ankleSideState();
+    std_msgs::msg::Float32MultiArray ankleStatusMsg;
+    for (int s = 0; s < 2; ++s)
+    {
+      ankleStatusMsg.data.push_back(static_cast<float>(static_cast<int>(ankleSide[s].validity)));
+      ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].pitch));
+      ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].roll));
+      ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].cond2));
+      ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].minSingular));
+      ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].maxUtil));
+      ankleStatusMsg.data.push_back(static_cast<float>(ankleSide[s].maxResidual));
+    }
+    ankleStatusMsg.data.push_back(static_cast<float>(wbc_->ankleMotorConfig().tauPeak));
+    wbcAnkleStatusPub_->publish(ankleStatusMsg);
   }
 
   vector_t torque = x.tail(jointNum_);

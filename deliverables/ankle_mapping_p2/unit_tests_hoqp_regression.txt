@@ -1,0 +1,15 @@
+Running main() from /opt/ros/jazzy/src/gtest_vendor/src/gtest_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from HoQP
+[ RUN      ] HoQP.twoTask
+0.429064  1.46922 0.016552  0.41699
+ 0.363642   1.78216 -0.550007 -0.595797
+0 0
+0 0 0 0
+[       OK ] HoQP.twoTask (0 ms)
+[----------] 1 test from HoQP (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.

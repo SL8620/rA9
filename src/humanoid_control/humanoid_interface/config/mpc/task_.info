@@ -252,6 +252,26 @@ torqueLimitsTask
    (5,0)  200.0     ; Ankle_Roll（⚠️ 待定，见上 TODO）
 }
 
+; P2 构型相关并联踝电机力矩约束。enabled 0 = 原控制器（A 组，本文件）；
+; 1 = 启用 8 行电机侧硬约束（B 组，见 matrix_freq/task_ambB.info）。
+; τ_m = J_ank(η)^{-T} τ_a，η 逐周期取实测踝等效角（俯仰/滚转），电机行序（短杆, 长杆）。
+; 右踝按 H1 镜像规则装配（右踝 = 左踝几何 y→-y，J_R(φ,ψ)=J_L(φ,-ψ)diag(1,-1)）。
+; 映射不可达/近奇异/越限/非有限值时不放松约束、不沿用失效映射：求解显式失败并记录。
+; A、B 组除 enabled 外完全一致。
+ankleMotorConstraint
+{
+   enabled            0
+   enableLeft         1
+   enableRight        1
+   tauPeak            112.0    ; 单台踝电机标称峰值（SETZ70-1EB 输出端），负峰值取 -tauPeak
+   tauContinuous      20.0     ; 连续堵转参考线，不进约束
+   mirrorRule         1        ; 1 = H1 镜像（右踝）；0 = 同侧对照（仅诊断）
+   singularityGuard   1e-10    ; J 最小奇异值下限，低于判近奇异
+   pitchMin           -0.78    ; 姿态有效域下限（URDF 限位）
+   pitchMax           0.57     ; 姿态有效域上限
+   rollLimit          0.35     ; 滚转有效域 ±rollLimit
+}
+
 frictionConeTask
 {
   frictionCoefficient    0.7

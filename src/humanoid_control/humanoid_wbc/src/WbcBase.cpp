@@ -36,6 +36,8 @@ WbcBase::WbcBase(const PinocchioInterface& pinocchioInterface, CentroidalModelIn
   , inputLast_(vector_t::Zero(info_.inputDim))
   , eeKinematics_(eeKinematics.clone())
   , rbdConversions_(pinocchioInterface, info_)
+  , ankleLeft_(ankle_mapping::ParallelAnkle::leftNominal())
+  , ankleRight_(ankle_mapping::ParallelAnkle::mirrorY(ankle_mapping::ParallelAnkle::leftNominal()))
 {
   // linear force, plus angular force
   contact_force_size_ = 3 * info_.numThreeDofContacts;
@@ -65,6 +67,7 @@ vector_t WbcBase::update(const vector_t& stateDesired, const vector_t& inputDesi
 
   updateMeasured(rbdStateMeasured);
   updateDesired(stateDesired, inputDesired);
+  updateAnkleMappingState();  // P2：逐周期按实测踝姿态更新并联踝映射
 
   return {};
 }
@@ -164,6 +167,46 @@ Task WbcBase::formulateTorqueLimitsTask()
   for (size_t l = 0; l < 2 * info_.actuatedDofNum / dofPerLeg; ++l)
   {
     f.segment(dofPerLeg * l, dofPerLeg) = torqueLimits_;
+  }
+  return { matrix_t(), vector_t(), d, f };
+}
+
+void WbcBase::updateAnkleMappingState()
+{
+  // 实测踝等效角（控制模型轴序：俯仰、滚转），qMeasured_ = [基座(6), 关节(12)]
+  const int dofPerLeg = ankleCfg_.dofPerLeg;
+  const vector_t joints = qMeasured_.tail(info_.actuatedDofNum);
+  ankleMappingValid_ = true;
+  for (int s = 0; s < 2; ++s)
+  {
+    if (!ankleCfg_.enabled || !ankleCfg_.enableSide[s])
+    {
+      ankleSide_[s].hasMapping = false;
+      ankleSide_[s].validity = AnkleValidity::DISABLED;
+      continue;
+    }
+    const double pitch = joints[s * dofPerLeg + 4];
+    const double roll = joints[s * dofPerLeg + 5];
+    ankle_mapping::ParallelAnkle& model = (s == 0) ? ankleLeft_ : ankleRight_;
+    updateAnkleMapping(model, pitch, roll, ankleCfg_, ankleSide_[s]);
+    ankleMappingValid_ = ankleMappingValid_ && ankleSide_[s].hasMapping;
+  }
+  if (!ankleCfg_.enabled)
+  {
+    ankleMappingValid_ = true;  // 未启用不构成失效
+  }
+}
+
+Task WbcBase::formulateAnkleMotorLimitsTask()
+{
+  // 每侧 4 行：[B S; -B S] z <= [tauMax; -tauMin]，行序（短杆, 长杆）
+  Eigen::MatrixXd d;
+  Eigen::VectorXd f;
+  int rowsUsed = 0;
+  if (!assembleAnkleMotorRows(ankleSide_, ankleCfg_, d, f, rowsUsed))
+  {
+    // 映射失效：不产生约束行（WeightedWbc::update 按 ankleMappingValid() 显式处置，不静默放松）
+    return { matrix_t(), vector_t(), matrix_t(), vector_t() };
   }
   return { matrix_t(), vector_t(), d, f };
 }
@@ -366,6 +409,42 @@ void WbcBase::loadTasksSetting(const std::string& taskFile, bool verbose)
   loadData::loadPtreeValue(pt, baseAngularKd_, prefix + "kd", verbose);
 
   loadData::loadPtreeValue(pt, contactForceFilter_, "contactForceFilter", verbose);
+
+  // P2 并联踝电机力矩约束：缺省关闭（= 原控制器）。缺失键一律取默认值，旧配置文件可直接运行。
+  {
+    const std::string ap = "ankleMotorConstraint.";
+    ankleCfg_.enabled = pt.get<bool>(ap + "enabled", ankleCfg_.enabled);
+    ankleCfg_.enableSide[0] = pt.get<bool>(ap + "enableLeft", ankleCfg_.enableSide[0]);
+    ankleCfg_.enableSide[1] = pt.get<bool>(ap + "enableRight", ankleCfg_.enableSide[1]);
+    ankleCfg_.tauPeak = pt.get<double>(ap + "tauPeak", ankleCfg_.tauPeak);
+    ankleCfg_.tauContinuous = pt.get<double>(ap + "tauContinuous", ankleCfg_.tauContinuous);
+    ankleCfg_.mirrorRule = pt.get<int>(ap + "mirrorRule", ankleCfg_.mirrorRule);
+    ankleCfg_.singularityGuard = pt.get<double>(ap + "singularityGuard", ankleCfg_.singularityGuard);
+    ankleCfg_.pitchMin = pt.get<double>(ap + "pitchMin", ankleCfg_.pitchMin);
+    ankleCfg_.pitchMax = pt.get<double>(ap + "pitchMax", ankleCfg_.pitchMax);
+    ankleCfg_.rollLimit = pt.get<double>(ap + "rollLimit", ankleCfg_.rollLimit);
+    ankleCfg_.numVars = static_cast<int>(numDecisionVars_);
+    ankleCfg_.torqueCol0 = static_cast<int>(info_.generalizedCoordinatesNum + 3 * info_.numThreeDofContacts);
+    ankleCfg_.dofPerLeg = static_cast<int>(info_.actuatedDofNum / 2);
+  }
+  // 右踝模型按镜像规则装配：1 = H1 镜像（工单指定），0 = 同侧对照（仅诊断用）
+  ankleLeft_ = ankle_mapping::ParallelAnkle::leftNominal();
+  ankleRight_ = (ankleCfg_.mirrorRule == 1) ? ankle_mapping::ParallelAnkle::mirrorY(ankleLeft_)
+                                           : ankle_mapping::ParallelAnkle::sameHanded(ankleLeft_);
+  if (verbose)
+  {
+    std::cerr << "\n #### Ankle Motor Constraint: enabled=" << ankleCfg_.enabled
+              << " enableLeft=" << ankleCfg_.enableSide[0] << " enableRight=" << ankleCfg_.enableSide[1]
+              << " tauPeak=" << ankleCfg_.tauPeak << " mirrorRule=" << ankleCfg_.mirrorRule
+              << " singularityGuard=" << ankleCfg_.singularityGuard
+              << " poseDomain=[" << ankleCfg_.pitchMin << "," << ankleCfg_.pitchMax << "]x[+-"
+              << ankleCfg_.rollLimit << "]";
+    std::cerr << "\n #### torqueCol0=" << ankleCfg_.torqueCol0 << " dofPerLeg=" << ankleCfg_.dofPerLeg
+              << " (踝列 " << ankleCfg_.torqueCol0 + 4 << "/" << ankleCfg_.torqueCol0 + 5 << " 左, "
+              << ankleCfg_.torqueCol0 + ankleCfg_.dofPerLeg + 4 << "/"
+              << ankleCfg_.torqueCol0 + ankleCfg_.dofPerLeg + 5 << " 右)";
+    std::cerr << "\n #### =============================================================================\n";
+  }
 }
 
 }  // namespace humanoid

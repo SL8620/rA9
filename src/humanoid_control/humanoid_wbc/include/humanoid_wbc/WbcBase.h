@@ -12,6 +12,7 @@ at www.bridgedp.com.
 #pragma once
 
 #include "humanoid_wbc/Task.h"
+#include "humanoid_wbc/AnkleMotorConstraint.h"
 
 #include <ocs2_centroidal_model/PinocchioCentroidalDynamics.h>
 #include <humanoid_interface/gait/MotionPhaseDefinition.h>
@@ -74,6 +75,43 @@ public:
     return contact_force_size_;
   }
 
+  // 并联踝电机力矩约束（P2）：配置、逐周期映射状态与有效性
+  const AnkleMotorConfig& ankleMotorConfig() const
+  {
+    return ankleCfg_;
+  }
+  const AnkleSideState* ankleSideState() const
+  {
+    return ankleSide_;
+  }
+  bool ankleConstraintEnabled() const
+  {
+    return ankleCfg_.enabled;
+  }
+  bool ankleMappingValid() const
+  {
+    return ankleMappingValid_;
+  }
+
+  // P2：QP 求解状态（逐周期记录，控制器侧发布 /wbc_qp_status）
+  struct QpStatus
+  {
+    int returnCode = 0;          // qpOASES::init 返回码
+    int nwsrUsed = 0;            // 工作集重算次数（qpOASES 实际用量）
+    bool solved = false;
+    bool fallbackOld = false;    // 复用上一周期解
+    bool fallbackZero = false;   // 零输出兜底
+    bool ankleRowsActive = false;
+    bool ankleMappingInvalid = false;  // 映射失效（禁用静默放松/沿用失效映射）
+    int constraintRows = 0;
+    int numVars = 0;
+    double maxIneqResidual = 0.0;  // 不等式行最大残差 max(0, D z - f)
+  };
+  const QpStatus& qpStatus() const
+  {
+    return qpStatus_;
+  }
+
 protected:
   void updateMeasured(const vector_t& rbdStateMeasured);
   void updateDesired(const vector_t& stateDesired, const vector_t& inputDesired);
@@ -85,6 +123,8 @@ protected:
 
   Task formulateFloatingBaseEomTask();
   Task formulateTorqueLimitsTask();
+  Task formulateAnkleMotorLimitsTask();  // P2：构型相关并联踝电机力矩硬约束（8 行）
+  void updateAnkleMappingState();        // 每周期按实测踝姿态更新映射与有效性
   Task formulateNoContactMotionTask();
   Task formulateFrictionConeTask();
   Task formulateBaseAngularMotionTask();
@@ -126,6 +166,13 @@ protected:
   vector_t jointAccDesired_;
   size_t contact_force_size_ = 0;
   scalar_t contactForceFilter_ = 0.5;
+
+  // P2 并联踝电机力矩约束
+  AnkleMotorConfig ankleCfg_;
+  ankle_mapping::ParallelAnkle ankleLeft_, ankleRight_;
+  AnkleSideState ankleSide_[2];
+  bool ankleMappingValid_ = false;
+  QpStatus qpStatus_;
 };
 
 }  // namespace humanoid
