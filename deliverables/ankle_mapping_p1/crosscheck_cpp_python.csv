@@ -1,0 +1,8 @@
+column,max_abs_diff,pose_pitch_roll,verdict
+pitch_rad,0.000000e+00,"('', '')",PASS
+roll_rad,0.000000e+00,"('', '')",PASS
+cond2,0.000000e+00,"('', '')",PASS
+pure_pitch_Nm,0.000000e+00,"('', '')",PASS
+pure_roll_Nm,0.000000e+00,"('', '')",PASS
+short_Nm_at_120_80,0.000000e+00,"('', '')",PASS
+long_Nm_at_120_80,5.000000e-09,"(-0.3, -0.06)",PASS

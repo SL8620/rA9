@@ -1,0 +1,53 @@
+test,metric,value,reference,tol,verdict
+T1,0.30_short_Nm,101.5436486,101.54,0.005,PASS (两位小数复现)
+T1,0.30_long_Nm,4.815766301,4.82,0.005,PASS (两位小数复现)
+T1,-0.30_short_Nm,122.3319336,122.33,0.005,PASS (两位小数复现)
+T1,-0.30_long_Nm,-11.53687885,-11.54,0.005,PASS (两位小数复现)
+T2,grid_points,3721,3721,0.5,PASS
+T2,cond2_min,1.215506946,1.215506946,1e-06,PASS
+T2,cond2_max,1.513864098,1.513864098,1e-06,PASS
+T2,pure_pitch_min_Nm,202.2513713,202.2513713,1e-05,PASS
+T2,pure_pitch_max_Nm,232.9238689,232.9238689,1e-05,PASS
+T2,pure_roll_min_Nm,144.3010158,144.3010158,1e-05,PASS
+T2,pure_roll_max_Nm,184.2852488,184.2852488,1e-05,PASS
+T2,short_min_Nm,101.5436486,101.5436486,1e-05,PASS
+T2,short_max_Nm,122.3319336,122.3319336,1e-05,PASS
+T2,long_min_Nm,-11.53687885,-11.53687885,1e-05,PASS
+T2,long_max_Nm,11.54948668,11.54948668,1e-05,PASS
+T2,short_over_112_count,2580,2580,0.5,PASS
+T2,max_J_abs_diff,8.706416144e-09,9.559064984e-09,1e-07,PASS (解析 vs 中心差分 h=1e-7)
+T3,motor_vel_short_radps,0.141289832,0.14129,5e-06,PASS
+T3,motor_vel_long_radps,0.4578014706,0.457801,5e-06,PASS
+T3,joint_tau_pitch_Nm,9.687756948,9.68776,5e-05,PASS
+T3,joint_tau_roll_Nm,23.29272575,23.29273,5e-05,PASS
+T3,power_motor_W,-1.752218066,-1.75222,5e-05,PASS
+T3,power_joint_W,-1.752218066,-1.75222,5e-05,PASS
+T3,power_abs_diff_W,1.24923627e-10,2.51e-08,1e-06,PASS (虚功一致)
+T4,torque_roundtrip_rel_err,2.537652628e-16,0,1e-12,PASS (τ_m→τ_a→τ_m)
+T5,urdf_range_unreachable,0,0,0.5,PASS
+T5,urdf_range_cond_max,1.728976726,0,2,PASS (阈值 2.0 告警线)
+T5,out_of_workspace_rejected,0,0,0,PASS (推杆 0.01 m 构型应判不可达)
+T5,first_unreachable_pitch_rad,0,,,INFO (±π 内 roll=0 全可达（工作空间覆盖满圈）)
+T5,singular_guard_no_B,0,0,0,PASS (退化构型不给 B)
+T6,mirror_rule_J_residual,0,0,1e-10,PASS (J_R(φ,ψ)=diag(1,1)·J_L(+φ,-ψ)·diag(1,-1))
+T6,mirror_rule_theta_residual,0,0,1e-10,PASS (θ_R=diag(r1,r2)·θ_L(s1φ,s2ψ))
+T6,second_best_J_relation_residual,0,,,INFO (与最优等价的符号编码（行/列同反号），非独立关系式)
+T6,best_residual_other_pose_signs,0.1831431292,,,INFO (姿态符号不同者中最小残差（>>0 即姿态符号关系唯一）)
+T6,max|J_H1-J_H2|,1.645404007,,,INFO (两假设可分辨性（越大越可分辨）)
+T6,H1_vs_H2_short_Nm_diff,-96.16037215,,,INFO (差异量化)
+T6,H1_vs_H2_long_Nm_diff,96.05823579,,,INFO (差异量化)
+T7,historical_pose_count,200515,0,0,PASS
+T7,in_limit_unreachable,0,0,0.5,PASS (URDF 限位内必须全部可达)
+T7,in_limit_abs_pitch_over_0.30,196903,0,0,PASS (覆盖 |俯仰|>0.30 rad 样本)
+T7,in_limit_cond_max,1.712436019,0,2.5,PASS
+T7,in_limit_max_J_abs_diff,9.268780521e-09,0,1e-07,PASS (解析 vs 中心差分 h=1e-7)
+T7,in_limit_roundtrip_rel_err,4.853168881e-16,0,1e-12,PASS
+T7,in_limit_min_singular,0.848623703,0,1e+30,PASS (远离奇异阈值 1e-3)
+T7,in_limit_pure_pitch_Nm_range_min,183.8245691,,,INFO (限位内纯俯仰截距范围下限)
+T7,in_limit_pure_pitch_Nm_range_max,233.700773,,,INFO (限位内纯俯仰截距范围上限)
+T7,in_limit_pure_roll_Nm_range_min,126.6580819,,,INFO (限位内纯滚转截距范围下限)
+T7,in_limit_pure_roll_Nm_range_max,195.5031197,,,INFO (限位内纯滚转截距范围上限)
+T7,out_limit_samples,3165,,,INFO (限位外（倒地/失效试次）样本数，仅记录)
+T7,out_limit_unreachable,1832,,,INFO (限位外不可达数，仅记录)
+T7,out_limit_cond_max,12.08484688,,,INFO (限位外条件数最大值，仅记录)
+T7,out_limit_max_J_abs_diff,2.344361846,,,INFO (限位外解析-数值差，仅记录)

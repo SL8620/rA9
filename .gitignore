@@ -43,3 +43,7 @@ real/*
 
 # 数据备份（sim/real tar + 校验清单，同盘防误删）
 backup/
+
+# P1 派生大数据（由 scripts/p1_extract_ankle_poses.py + test_ankle_mapping 可复现）
+deliverables/ankle_mapping_p1/historical_pose_samples.csv
+deliverables/ankle_mapping_p1/historical_pose_validation.csv

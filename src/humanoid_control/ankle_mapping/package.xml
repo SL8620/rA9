@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>ankle_mapping</name>
+  <version>0.1.0</version>
+  <description>并联踝（2-RSS-1-U）运动学与力矩映射模块：逆解、雅可比、虚功力矩换算、右踝镜像。P1 独立实现，不耦合 WBC/QP。</description>
+  <maintainer email="todo@todo">thesis</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>eigen</depend>
+</package>
